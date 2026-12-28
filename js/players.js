@@ -9,6 +9,7 @@ const Players = (() => {
   const RULES = {
     hoops: 'Point 1, rebound 1.2, assist 1.5, steal or block 3, turnover -1',
     foot: '25 passing yards 1, passing TD 4, interception -1, 10 rushing or receiving yards 1, catch 0.5, other TD 6, lost fumble -2, kicking points 1 each',
+    def: 'Solo tackle 1, assist 0.5, sack 3, tackle for loss 1, pass defended 1.5, interception 5, TD 6',
     puck: 'Goal 8, assist 5, shot 1.5. Goalies: save 0.6, goal against -3',
     ball: 'Hit 3, home run 7 more, run 2, RBI 2, walk 2',
     soccer: 'Goal 10, assist 6, shot 1, shot on target 1 more. Goalkeepers: save 2, goal against -2',
@@ -31,6 +32,25 @@ const Players = (() => {
     soccer: s => (s.goalie ? `${s.sv} saves, ${s.ga} against` : `${of(s.g, 'goal')}, ${of(s.a, 'assist')}, ${of(s.sh, 'shot')}`),
   };
 
+  /* ---------- NFL defense: card pool only, on its own scoring ---------- */
+  const DEF = /^(DE|DT|NT|DL|EDGE|LB|OLB|ILB|MLB|CB|S|FS|SS|DB)$/, DEF_SCALE = 4.5;
+  const DEF_Q = ['limit=330&sort=defensive.totalTackles:desc', 'limit=170&sort=defensive.sacks:desc', 'limit=130&sort=defensive.passesDefended:desc'];
+  const defScore = s => Math.round((s.solo + 0.5 * s.ast + 3 * s.sk + s.tfl + 1.5 * s.pd + 5 * s.pick + 6 * s.dtd) * DEF_SCALE * 10) / 10;
+  const defLine = s => [`${of(s.solo + s.ast, 'tackle')}`, s.sk && of(s.sk, 'sack'), s.pick && of(s.pick, 'interception'), s.pd && `${s.pd} ${s.pd === 1 ? 'pass' : 'passes'} defended`, s.dtd && `${s.dtd} TD`].filter(Boolean).join(', ');
+  const isDef = p => p.lg === 'nfl' && DEF.test(p.pos);
+  function defense() {
+    const key = 'ffp.pool.nfl.def';
+    if (mem[key]) return mem[key];
+    try { const c = JSON.parse(sessionStorage.getItem(key)); if (c && Date.now() - c.at < KEEP && c.list.length) return (mem[key] = Promise.resolve(c.list)); } catch (e) {}
+    const job = Promise.all(DEF_Q.map(q => json(`common/v3/sports/football/nfl/statistics/byathlete?isqualified=false&category=defense&${q}`))).then(pages => {
+      const list = fromSeason('nfl', pages, 1).filter(isDef).map(({ s, ...p }) => p);
+      try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), list })); } catch (e) {}
+      return list;
+    });
+    mem[key] = job; job.catch(() => { delete mem[key]; });
+    return job;
+  }
+
   /* ---------- season stats ---------- */
   const QUERIES = {
     nba: ['limit=600'],
@@ -48,6 +68,11 @@ const Players = (() => {
     return { gp: g('batting', 'gamesPlayed'), h: g('batting', 'hits'), hr: g('batting', 'homeRuns'), r: g('batting', 'runs'), rbi: g('batting', 'RBIs'), bb: g('batting', 'walks') };
   }
   const soccerStats = v => ({ gp: n(v.appearances), g: n(v.totalGoals), a: n(v.goalAssists), sh: n(v.totalShots), sot: n(v.shotsOnTarget), sv: n(v.saves), ga: n(v.goalsConceded) });
+  function finishDef(p, m) {
+    const g = (c, k) => n((m[c] || {})[k]), s = { solo: g('defensive', 'soloTackles'), ast: g('defensive', 'assistTackles'), sk: g('defensive', 'sacks'), tfl: g('defensive', 'tacklesForLoss'), pd: g('defensive', 'passesDefended'), pick: g('defensiveinterceptions', 'interceptions'), dtd: g('defensiveinterceptions', 'interceptionTouchdowns') + g('general', 'fumblesTouchdowns') };
+    p.gp = g('general', 'gamesPlayed'); p.s = s; p.avg = p.gp ? Math.round(defScore(s) / p.gp * 10) / 10 : 0;
+    return p.gp ? p : null;
+  }
   function finish(p, s) {
     s.goalie = p.pos === 'G' && family(p.lg) !== 'hoops';
     if (!s.gp) return null;
@@ -55,7 +80,7 @@ const Players = (() => {
     return p;
   }
   /* Joins one or more pages of season stats. College football sends each category on its own page. */
-  function fromSeason(lg, pages) {
+  function fromSeason(lg, pages, def) {
     const by = new Map();
     for (const d of pages) {
       const names = Object.fromEntries((d.categories || []).map(c => [c.name, c.names || []]));
@@ -66,7 +91,8 @@ const Players = (() => {
     }
     return [...by].map(([id, { at, m }]) => {
       const st = (at.status || {}).type || 'active';
-      return finish({ id, lg, nm: at.displayName, sh: at.shortName || at.displayName, pos: (at.position || {}).abbreviation || '', tid: String(at.teamId || ''), ab: at.teamShortName || '', st: st === 'active' ? '' : st === 'day-to-day' ? 'q' : 'out', img: !!at.headshot }, seasonStats(lg, m));
+      const done = def ? p => finishDef(p, m) : p => finish(p, seasonStats(lg, m));
+      return done({ id, lg, nm: at.displayName, sh: at.shortName || at.displayName, pos: (at.position || {}).abbreviation || '', tid: String(at.teamId || ''), ab: at.teamShortName || '', st: st === 'active' ? '' : st === 'day-to-day' ? 'q' : 'out', img: !!at.headshot });
     }).filter(Boolean);
   }
   /* Tonight's injury report. Player ids only appear inside the profile link. */
@@ -128,7 +154,7 @@ const Players = (() => {
   async function league(lg) {
     expire();
     const each = l => Promise.all(l.map(t => season(lg, t).catch(() => null))), ids = Object.keys(Teams[lg]);
-    let whole = true; const list = Engine.LEAGUES[lg].soccer ? (await each(ids)).flatMap(x => { if (!x) whole = false; return x || []; }) : POWER[lg] ? await power(lg) : await season(lg);
+    let whole = true; const list = Engine.LEAGUES[lg].soccer ? (await each(ids)).flatMap(x => { if (!x) whole = false; return x || []; }) : POWER[lg] ? await power(lg) : lg === 'nfl' ? (await Promise.all([season(lg).then(l => l.filter(p => !isDef(p))), defense()])).flat() : await season(lg);
     /* whole is false when some teams didn't load, which would throw off anyone's rank. */
     return Object.assign(list.map(p => ({ ...p, ...team(lg, p) })), { whole });
   }
@@ -149,7 +175,8 @@ const Players = (() => {
 
   /* ---------- box scores ---------- */
   function box(lg, d) {
-    const f = family(lg), out = {}, put = (id, x) => { out[id] = Object.assign(out[id] || {}, x); };
+    const f = family(lg), out = {}, defs = {}, put = (id, x) => { out[id] = Object.assign(out[id] || {}, x); };
+    const def = (id, x) => { defs[id] = Object.assign(defs[id] || { solo: 0, ast: 0, sk: 0, tfl: 0, pd: 0, pick: 0, dtd: 0 }, x, { dtd: Math.max(x.dtd || 0, (defs[id] || {}).dtd || 0) }); };
     if (f === 'soccer') for (const t of d.rosters || []) for (const p of t.roster || []) { const v = {}; for (const s of p.stats || []) v[s.name] = s.value; const s = soccerStats(v); if (s.gp) put(p.athlete.id, { ...s, goalie: (p.position || {}).abbreviation === 'G' }); }
     else for (const t of (d.boxscore || {}).players || []) for (const g of t.statistics || []) for (const a of g.athletes || []) {
       if (!a.athlete || !(a.stats || []).length) continue;
@@ -160,12 +187,16 @@ const Players = (() => {
         if (nm === 'rushing') put(id, { ryd: n(v.rushingYards), rtd: n(v.rushingTouchdowns) });
         if (nm === 'receiving') put(id, { rec: n(v.receptions), cyd: n(v.receivingYards), ctd: n(v.receivingTouchdowns) });
         if (nm === 'fumbles') put(id, { fl: n(v.fumblesLost) });
+        if (nm === 'defensive') def(id, { ast: n(v.totalTackles) - n(v.soloTackles), solo: n(v.soloTackles), sk: n(v.sacks), tfl: n(v.tacklesForLoss), pd: n(v.passesDefended), dtd: n(v.defensiveTouchdowns) });
+        if (nm === 'interceptions') def(id, { pick: n(v.interceptions), dtd: Math.max(n(v.interceptionTouchdowns), (defs[id] || {}).dtd || 0) });
         if (nm === 'kicking') put(id, { kp: n(v.totalKickingPoints) });
       } else if (f === 'puck') { if (nm === 'goalies') put(id, { goalie: true, sv: n(v.saves), ga: n(v.goalsAgainst) }); else put(id, { g: n(v.goals), a: n(v.assists), sog: n(v.shotsTotal) }); }
       else if (nm === 'batting') put(id, { h: n(v.hits), hr: n(v.homeRuns), r: n(v.runs), rbi: n(v.RBIs), bb: n(v.walks) });
     }
     const zero = { hoops: 'pts reb ast stl blk to', foot: 'pyd ptd int ryd rtd rec cyd ctd fl kp', puck: 'g a sog sv ga', ball: 'h hr r rbi bb', soccer: 'g a sh sot sv ga' }[f].split(' ');
     for (const id in out) { const s = Object.assign(Object.fromEntries(zero.map(k => [k, 0])), out[id]); out[id] = { fp: score(lg, s), line: LINE[f](s) }; }
+    /* Kept apart from the offense score, so the daily lineup never counts a receiver's tackle. */
+    if (lg === 'nfl') for (const id in defs) (out[id] = out[id] || { fp: 0, line: 'No stats yet' }).def = { fp: defScore(defs[id]), line: defLine(defs[id]) };
     return out;
   }
   const boxes = {};
@@ -177,6 +208,6 @@ const Players = (() => {
   }
   const face = p => (p.img ? `https://a.espncdn.com/i/headshots/${{ nba: 'nba', nfl: 'nfl', nhl: 'nhl', mlb: 'mlb', cfb: 'college-football', cbb: 'mens-college-basketball' }[p.lg] || 'soccer'}/players/full/${encodeURIComponent(p.id)}.png` : '');
   const reset = () => { for (const k in mem) delete mem[k]; for (const k in boxes) delete boxes[k]; };
-  return { reset, family, RULES, SCALE, score, season, league, bio, bios, boxScore, box, fromSeason, fromRoster, injuries, face };
+  return { reset, family, RULES, SCALE, score, season, league, bio, bios, boxScore, box, isDef, fromSeason, fromRoster, injuries, face };
 })();
 if (typeof module === 'object') module.exports = Players;

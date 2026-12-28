@@ -41,7 +41,7 @@ test('every formation is drawable, and cards only sit where they can play', () =
     assert.ok(Field.turf(s).length > 50);
   }
   const c = (id, pos, x) => ({ id, pos, lg: 'nfl', ...x }), te = c('1', 'TE'), rb = c('2', 'RB'), wr = [3, 4, 5, 6].map(i => c('' + i, 'WR')), qb = [c('7', 'QB'), c('8', 'QB')];
-  const at = Field.seat('nfl', [rb, ...wr, te, ...qb, c('9', 'Team', { team: 1 })]); assert.equal(at.filter(Boolean).length, 8); assert.ok(!at.includes(qb[1])); assert.equal(at[7].id, '9');
+  const at = Field.seat('nfl', [rb, ...wr, te, ...qb, c('9', 'Team', { team: 1 })]); assert.equal(at.filter(Boolean).length, 8); assert.ok(!at.includes(qb[1])); assert.equal(at[18].id, '9');
   at.forEach((x, i) => assert.ok(!x || Field.fits(Field.spots('nfl')[i], x)));
 });
 test('big games pay, ordinary ones do not, and squad, chemistry and hot cards add up', () => {
@@ -80,14 +80,14 @@ test('college and country link neighbors, and stack on one line', () => {
   assert.equal(two(c('nba', '2', '', 'USA'), c('nba', '13', '', 'USA'), 'nba').boost, 0); assert.equal(two(c('nhl', '6', 'x', 'USA'), c('nhl', '1', 'x', 'USA'), 'nhl').boost, 5);
 });
 test('starter packs always fill every spot in every sport, even around cards already owned', () => {
-  const POS = { nfl: ['QB', 'RB', 'WR', 'WR', 'TE'], cfb: ['QB', 'RB', 'WR', 'WR', 'TE'], nba: ['G', 'F', 'F', 'G', 'C'], cbb: ['G', 'F', 'F', 'G', 'C'], nhl: ['C', 'LW', 'RW', 'D', 'G'], mlb: ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], soccer: ['F', 'M', 'D', 'G'] };
+  const POS = { nfl: ['QB', 'RB', 'WR', 'WR', 'TE', 'DE', 'DT', 'LB', 'CB', 'S'], cfb: ['QB', 'RB', 'WR', 'WR', 'TE'], nba: ['G', 'F', 'F', 'G', 'C'], cbb: ['G', 'F', 'F', 'G', 'C'], nhl: ['C', 'LW', 'RW', 'D', 'G'], mlb: ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], soccer: ['F', 'M', 'D', 'G'] };
   for (const s in C.POOLS) for (let k = 0; k < 200; k++) {
     const lg = C.POOLS[s][0], P = C.rate(Array.from({ length: 300 }, (_, i) => ({ id: s + i, lg, nm: 'P' + i, sh: 'P' + i, pos: POS[s][i % POS[s].length], tid: '1', avg: 60 - i / 6, gp: 9 })), p => p.avg), own = {}; let at = Array(Field.spots(s).length).fill(null);
     if (k % 2) { P.gold.slice(0, 4).forEach(p => C.add(own, p, 'now')); at = Field.seat(s, Object.values(own)); }
     for (let n = 0; n < C.starterCount(s); n++) { const got = C.drawStarter(s, n, P, own, rng); assert.equal(got.length, 3); assert.ok(got.some(p => p.tier !== 'bronze')); got.forEach(p => { assert.ok(C.add(own, p, 'now'), 'no extra copies'); }); at = Field.seat(s, at.filter(Boolean).concat(got.map(p => own[C.key(p)]))); }
     assert.ok(at.slice(0, -1).every(Boolean), s + ' has an open spot');
   }
-  assert.equal(C.startersLeft(C.blank(), 'nfl'), 3); assert.equal(C.startersLeft({ starters: { nfl: 3 } }, 'nfl'), 0);
+  assert.equal(C.startersLeft(C.blank(), 'nfl'), 7); assert.equal(C.startersLeft({ starters: { nfl: 3 } }, 'nfl'), 4);
 });
 test('owned cards follow the daily ratings, both ways, and are left alone when there is nothing to go on', () => {
   const at = i => list[i], own = {}, day = '2026-12-28'; [5, 60, 200].forEach(i => C.add(own, { ...at(i), ovr: 85, tier: 'gold' }, 'now')); C.add(own, { id: 'gone', lg: 'nba', nm: 'x', ovr: 80, tier: 'silver' }, 'now'); C.add(own, { id: '5', lg: 'nfl', nm: 'y', ovr: 70, tier: 'bronze' }, 'now'); own['nba:t1'] = { id: 't1', lg: 'nba', team: 1, ovr: 90, tier: 'icon' };
@@ -104,4 +104,19 @@ test('badges: short names, flags, and country codes that mean the same place', (
   for (const sp of ['nfl', 'nba', 'nhl', 'mlb']) for (const t in require('node:vm').runInNewContext(require('node:fs').readFileSync(__dirname + '/../js/teams.js', 'utf8') + ';Teams')[sp]) { const g = C.group({ lg: sp, tid: t }); if (g) assert.match(C.groupShort({ lg: sp, tid: t }), /^[A-Z]{2,4}$/, g); }
   assert.equal(C.groupShort({ lg: 'nfl', tid: '2' }), 'AFCE'); assert.equal(C.groupShort({ lg: 'mlb', tid: '10' }), 'ALE'); assert.equal(C.groupShort({ lg: 'cfb', cf: 'Big Ten' }), 'B1G'); assert.equal(C.groupShort({ lg: 'laliga' }), 'LL');
   assert.equal(F.flag('Spain'), '🇪🇸'); assert.equal(F.flag('CAN'), F.flag('Canada')); assert.equal(F.flag('England'), '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}'); assert.equal(F.flag('Curaçao'), '🇨🇼'); assert.equal(F.flag('Northern Ireland'), ''); assert.equal(F.flag(''), ''); assert.equal(F.name('CAN'), 'Canada');
+});
+test('auto lineup matches trying every squad, for all three goals', () => {
+  let seed = 3; const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); }, now = new Date('2026-12-28T12:00:00Z'), PAY = { bronze: 8, silver: 12, gold: 18, elite: 28, icon: 45 };
+  for (let run = 0; run < 12; run++) {
+    const cards = ['C', 'F', 'F', 'F', 'G', 'G', 'G', 'G', 'C'].map((pos, i) => { const ovr = 60 + rnd(39); return { id: 'a' + i, lg: 'nba', nm: 'n' + i, pos, tid: String([17, 28, 18, 15][rnd(4)]), col: ['Duke', 'UCLA', ''][rnd(3)], nat: ['Canada', 'USA'][rnd(2)], ovr, tier: C.tierOf(ovr) }; }).concat({ id: 't17', lg: 'nba', nm: 'Nets', pos: 'Team', tid: '17', team: 1, ovr: 90, tier: 'icon' });
+    const sp = Field.spots('nba'), top = { rating: -1, chem: -1, both: -1 }, val = at => { const on = at.filter(Boolean), r = on.reduce((s, c) => s + c.ovr, 0), ch = C.chemistry('nba', at).boost, pay = on.reduce((s, c) => s + (c.team ? 0 : PAY[c.tier]), 0); return { rating: r * 1000 + ch, chem: ch * 1e4 + r, both: pay * (100 + ch) + r / 10 }; };
+    (function walk(i, at) { if (i === 5) { const v = val([...at, cards[9]]); for (const k in top) top[k] = Math.max(top[k], v[k]); return; } for (const c of cards) if (!at.includes(c) && Field.fits(sp[i], c)) walk(i + 1, [...at, c]); })(0, []);
+    for (const k in top) { const at = C.auto('nba', cards, k, now); assert.equal(at.length, 6); assert.ok(at.every((c, i) => c && Field.fits(sp[i], c)) && new Set(at).size === 6); assert.ok(Math.abs(val(at)[k] - top[k]) < 0.01, `${run} ${k}: ${val(at)[k]} of ${top[k]}`); }
+  }
+  assert.deepEqual(C.auto('nfl', [], 'both', now), Array(19).fill(null));
+});
+test('NFL defenders: ranked by position, seated on defense, and never in a spot on offense', () => {
+  const mk = (pos, n, avg) => Array.from({ length: n }, (_, i) => ({ id: pos + i, lg: 'nfl', pos, avg: avg - i / 10, gp: 9 })), out = C.rate([...mk('WR', 150, 60), ...mk('LB', 90, 50), ...mk('DT', 90, 20), ...mk('CB', 90, 40)], p => p.avg), all = Object.values(out).flat(), of = id => all.find(p => p.id === id).ovr;
+  assert.equal(of('WR0'), 99); assert.equal(of('LB0'), 99); assert.ok(of('DT0') >= 96 && of('CB0') >= 96); assert.ok(of('WR3') >= of('LB3'));
+  const flex = Field.spots('nfl')[6]; assert.ok(!Field.fits(flex, { pos: 'LB' }) && !Field.fits(flex, { pos: 'QB' }) && Field.fits(flex, { pos: 'TE' }));
 });

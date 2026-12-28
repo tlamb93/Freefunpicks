@@ -202,3 +202,30 @@ input,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;border-rad
 label{font-weight:650;display:block;margin:14px 0 5px}
 .mult{position:sticky;bottom:calc(70px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);border-radius:12px;padding:9px 9px 9px 14px;display:flex;justify-content:space-between;gap:10px;align-items:center;font-weight:650;z-index:5;margin-top:10px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* scoreboard: dark in every theme, like a screen on the wall */
+.sb{--win:#4fd694;--loss:#ff8b73;background:#0b0d0f;color:#f3f5f4;border-radius:14px;overflow:hidden;border:1px solid #23282c}
+.bt{display:grid;grid-template-columns:repeat(4,1fr);background:#14181b}.bt div{padding:10px 4px 9px;text-align:center}.bt b{display:block;font-size:24px;line-height:1.1;font-weight:800}.bt span{font-size:12px;color:#a9b1b6}
+.sb .up{color:var(--win)}.sb .dn{color:var(--loss)}
+.bs section{border-top:1px solid #23282c}.bs header{display:flex;align-items:baseline;justify-content:space-between;padding:12px 12px 4px}.bs h2{margin:0;font-size:22px;font-weight:800}.bs header span{font-size:13px;color:#a9b1b6}
+.bc,.br{display:grid;grid-template-columns:24px minmax(38px,1fr) 76px 76px 50px;align-items:center;gap:6px}
+.bc{grid-template-columns:minmax(68px,1fr) 76px 76px 50px;padding:0 12px 4px;font-size:12px;color:#a9b1b6;text-align:center}.bc span:last-child{text-align:right}
+.bg{padding:8px 12px 9px;border-top:1px solid #1c2124}.bg.on{background:#11171a}.bg.fin{background:#090a0c}
+.bh{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:650;color:#c6ccd0;margin-bottom:5px}.bh span:last-child{color:#a9b1b6;font-weight:500}.sb .live{color:#ffcf4d}
+.br+.br{margin-top:4px}.br .ab{font-size:18px;font-weight:800;letter-spacing:-.01em;white-space:nowrap}
+.sb .tm.has{background:#fff;border-radius:50%}.sb .tm.has img{padding:3px}
+.od{display:flex;flex-direction:column;align-items:center;justify-content:center;height:38px;width:100%;border-radius:7px;background:#171c1f;font-size:15px;font-weight:650;line-height:1.1;color:#dfe4e6;border:1.5px solid transparent}.od small{font-size:11.5px;font-weight:500;color:#a9b1b6}.od.na{color:#6d767b}
+.od.my{background:#2a2510;border-color:#ffcf4d;color:#ffdf85}.od.my small{color:#e3cb85}
+.od.my.up{background:#0d3524;border-color:#2fae6e;color:#8df0be}.od.my.up small{color:#8fd4b1}.od.my.dn{background:#3a1711;border-color:#c5533c;color:#ffb3a2}.od.my.dn small{color:#e5a99c}.od.my.ev{background:#23282c;border-color:#7c868c;color:#f3f5f4}
+.ss{font-size:28px;font-weight:800;line-height:1;text-align:right;letter-spacing:-.02em}.ss.lo{color:#8d969b}.ss.pop{animation:pop 1.6s ease-out}
+@keyframes pop{0%{color:#ffcf4d;transform:scale(1.25)}100%{transform:none}}
+.bf{margin-top:7px;display:grid;gap:2px}.bf p{display:flex;gap:8px;font-size:13px;color:#c6ccd0}.bf p span{font-weight:650;color:#f3f5f4}.bf i{font-style:normal;color:#a9b1b6;flex:1}
+@media (min-width:760px){.bs{display:grid;grid-template-columns:repeat(auto-fit,minmax(350px,1fr));align-items:start;gap:0 1px;background:#23282c}.bs section{background:#0b0d0f;height:100%;max-width:none}}
+@media (prefers-reduced-motion:reduce){.ss.pop{animation:none}}
+/* auto lineup */
+.auto{margin-top:14px}.auto h3{margin-bottom:8px}.auto>div{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.auto>div button{min-height:54px;border:1px solid var(--rule);border-radius:10px;background:var(--card);padding:6px 4px;line-height:1.2;font-size:14px}.auto small{display:block;font-size:12px;color:var(--soft);margin-top:2px}.auto .lk{margin-top:8px;min-height:32px}
+@media (max-width:374px){.br,.bc{gap:4px}.br{grid-template-columns:22px minmax(0,1fr) 68px 68px 44px}.bc{grid-template-columns:minmax(0,1fr) 68px 68px 44px}.br .ab{font-size:16px;letter-spacing:-.03em}.ss{font-size:23px}.bg,.bs header{padding-left:9px;padding-right:9px}.bc{padding:0 9px 4px}}
+/* NFL cards are smaller, with four badges at most */
+.fd.nfl .lk4{gap:1px}.fd.nfl .lk4 .tm{width:12px;height:12px}.fd.nfl .lk4 b{font-size:9px;letter-spacing:-.04em}.fd.nfl .lk4 i{font-size:11px}.fd.nfl .lk4.n4 .tm{width:10px;height:10px}
+@container (max-width:345px){.fd.nfl .lk4 .tm{width:11px;height:11px}.fd.nfl .lk4.n4{gap:0}.fd.nfl .lk4.n4 .tm{width:9px;height:9px}.fd.nfl .lk4.n4 i{font-size:9px}}
+@container (min-width:500px){.fd.nfl .lk4{gap:4px}.fd.nfl .lk4 .tm,.fd.nfl .lk4.n4 .tm{width:15px;height:15px}.fd.nfl .lk4 b{font-size:11px}}

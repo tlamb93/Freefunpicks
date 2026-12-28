@@ -14,7 +14,7 @@
     if (o && o.app === 'freefunpicks' && o.data) o = o.data;
     if (!o || typeof o !== 'object' || !Array.isArray(o.picks)) return null;
     b.name = String(o.name || '').slice(0, 24);
-    b.picks = o.picks.filter(p => p && p.id && E.LEAGUES[p.lg] && !isNaN(new Date(p.date)) && ['home', 'away', 'over', 'under'].includes(p.side) && isFinite(p.line) && isFinite(p.odds) && E.CONF[p.conf] && p.home && p.away).map(p => ({ ...p, _t: undefined, _tp: undefined }));
+    b.picks = o.picks.filter(p => p && p.id && E.LEAGUES[p.lg] && !isNaN(new Date(p.date)) && ['home', 'away', 'over', 'under'].includes(p.side) && isFinite(p.line) && isFinite(p.odds) && E.CONF[p.conf] && p.home && p.away).map(p => ({ ...p, _t: undefined, ln: p.ln && typeof p.ln === 'object' ? Object.fromEntries(['hl', 'ho', 'ao', 't', 'oo', 'uo'].map(k => [k, typeof p.ln[k] === 'number' ? p.ln[k] : null])) : undefined, _tp: undefined }));
     b.combos = Array.isArray(o.combos) ? o.combos.filter(c => c && Array.isArray(c.legs)) : [];
     for (const k of ['claims', 'equip', 'seen']) if (o[k] && typeof o[k] === 'object') b[k] = o[k];
     b.owned = Array.isArray(o.owned) ? o.owned : [];
@@ -105,6 +105,13 @@
       }
       if (fresh.length || moved) { derive(); save(); draw(); }
       if (fresh.length) celebrate(fresh, before);
+      /* The odds from before the game, for the scoreboard. Picks made before this was saved look them up once. */
+      for (const p of S.picks.filter(p => !p.res && !p.ln).slice(0, 8)) {
+        const g = findGame(E.gameOf(p));
+        if (g && g.state === 'pre' && (g.line || g.total)) p.ln = linesOf(g);
+        else if (new Date(p.date) <= NOW()) { try { const s = await Data.summary(p.lg, E.gameOf(p)); p.ln = (s && s.ln) || {}; } catch (e) { break; } }
+        save();
+      }
       /* closing lines, a few at a time */
       for (const p of S.picks.filter(p => E.settled(p) && p.closeLine === undefined).slice(-10)) {
         try { const s = await Data.summary(p.lg, E.gameOf(p)); p.closeLine = !s ? null : E.isTotal(p) ? s.closeTotal : s.close == null ? null : p.side === 'home' ? s.close : -s.close || 0; } catch (e) { break; }
@@ -112,6 +119,7 @@
       }
     } finally { settling = false; }
   }
+  const linesOf = g => ({ ...(g.line ? { hl: g.line.hl, ho: g.line.ho, ao: g.line.ao } : {}), ...(g.total ? { t: g.total.line, oo: g.total.oo, uo: g.total.uo } : {}) });
   const fxColors = () => { const v = Art.look(Art.find('themes', worn('themes'))).v; return [v[5], v[7], v[2], v[5], v[3]]; };
   function celebrate(fresh, before) {
     const r = D.r, w = fresh.filter(p => p.res === 'W').length, l = fresh.filter(p => p.res === 'L').length, gain = r.xp - before.xp, news = newUnlocks();
@@ -208,13 +216,14 @@
   }
 
   /* ---------- Picks ---------- */
+  const board = Board.ui({ E, esc, badge, time, lineText: l => lineText(l), sgn: x => sgn(x), say, verdict, canEdit, findGame, TODAY, NOW, winXp, state: () => S, perPick: () => D.r.perPick });
   const seg = (a, cur, list) => `<div class="seg" role="group">${list.map(x => `<button class="chip" data-a="${a}" data-v="${esc(x[0])}" aria-pressed="${x[0] === cur}">${esc(x[1])}</button>`).join('')}</div>`;
   function viewPicks() {
     const open = S.picks.filter(p => !p.res).sort(E.byTime), done = S.picks.filter(p => p.res).sort(E.byTime).reverse();
-    let h = `<h1>Picks</h1>${S.sample ? sampleBar() + '<br>' : ''}${seg('pt', ui.picks, [['open', 'Open ' + open.length], ['done', 'Settled ' + done.length], ['combos', 'Combos ' + S.combos.length]])}`;
+    let h = `<h1>Picks</h1>${S.sample ? sampleBar() + '<br>' : ''}${seg('pt', ui.picks, [['open', 'Scoreboard ' + board.count()], ['done', 'Settled ' + done.length], ['combos', 'Combos ' + S.combos.length]])}`;
     if (ui.picks === 'open') {
-      if (open.filter(canEdit).length > 1 && !ui.combo) h += '<div class="banner" style="margin:0 0 10px"><span>Link 2 to 6 picks for bonus points</span><button data-a="combo">Build a combo</button></div>';
-      h += open.length ? deck(open) : '<div class="empty"><b>No open picks</b>Go to Play and tap a spread or a total.</div>';
+      h += ui.combo ? deck(open.filter(canEdit)) : board.view() || '<div class="empty"><b>Nothing on the board</b>Go to Play and tap a spread or a total. Every game you pick shows up here.</div>';
+      if (open.filter(canEdit).length > 1 && !ui.combo) h += '<div class="banner" style="margin:10px 0 0"><span>Link 2 to 6 picks for bonus points</span><button data-a="combo">Build a combo</button></div>';
       if (ui.combo) { const legs = ui.combo.map(i => D.byId[i]).filter(Boolean); h += `<div class="mult"><span>${plural(legs.length, 'leg')}${legs.length > 1 ? ', +' + nice(Math.min(2500, 25 * E.comboDec(legs))) : ''}</span><span><button class="chip" style="color:var(--ink)" data-a="nocombo">Cancel</button> <button class="btn" data-a="lockcombo" ${legs.length > 1 ? '' : 'disabled'}>Save</button></span></div>`; }
     } else if (ui.picks === 'done') h += done.length ? deck(done.slice(0, ui.more || 40)) + (done.length > (ui.more || 40) ? '<div class="btns"><button class="btn alt" data-a="more">Show more</button></div>' : '') : '<div class="empty"><b>Nothing settled yet</b>Results land here when your games go final.</div>';
     else h += S.combos.length ? '<div class="gg">' + S.combos.slice().reverse().map(c => { const s = E.comboState(c, D.byId), worth = s.res === 'L' || s.res === 'P' ? Math.min(2500, 25 * E.comboDec(s.legs.map(p => ({ ...p, res: null })))) : s.xp; return `<article class="tk ${worn('tickets')}"><div class="t1"><span>${plural(s.legs.length, 'leg')}</span><span class="stamp ${s.res || 'o'}">${{ W: 'Won', L: 'Lost', P: 'Push' }[s.res] || 'Open'}</span></div><h3>+${nice(worth)}</h3>${s.legs.map(p => `<p>${esc(say(p, 1))} <b class="${p.res === 'W' ? 'w' : p.res === 'L' ? 'l' : 'soft'}">${{ W: 'Won', L: 'Lost', P: 'Push', V: 'Void' }[p.res] || ''}</b></p>`).join('')}</article>`; }).join('') + '</div>' : '<div class="empty"><b>No combos yet</b>Link open picks together for bonus points. A miss costs nothing extra.</div>';
@@ -386,7 +395,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
       const h = d.s === 'home', ov = d.s === 'over', slim = t => ({ id: t.id, ab: t.ab, nm: t.nm, full: t.full, c: t.c, logo: t.logo, rk: t.rk });
       const num = tot ? { line: L.line, odds: ov ? L.oo : L.uo, oppOdds: ov ? L.uo : L.oo, openLine: L.open } : { line: h ? L.hl : -L.hl || 0, odds: h ? L.ho : L.ao, oppOdds: h ? L.ao : L.ho, openLine: L.open == null ? null : h ? L.open : -L.open || 0 };
       if (p) { S.picks = S.picks.filter(x => x !== p); unCombo(p.id); }
-      S.picks.push({ id: tot ? g.id + ':t' : g.id, gid: g.id, lg: g.lg, date: g.date, at: new Date().toISOString(), side: d.s, ...num, conf: p ? p.conf : 1, neutral: g.neutral, home: slim(g.home), away: slim(g.away) });
+      S.picks.push({ id: tot ? g.id + ':t' : g.id, gid: g.id, lg: g.lg, date: g.date, at: new Date().toISOString(), side: d.s, ...num, conf: p ? p.conf : 1, ln: linesOf(g), neutral: g.neutral, home: slim(g.home), away: slim(g.away) });
       if (S.picks.length === 1 && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       commit();
     },

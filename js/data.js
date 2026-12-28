@@ -58,7 +58,7 @@ const Data = (() => {
     if (!h || !a || !h.team || !a.team) return null;
     const st = (c.status || e.status).type, off = /POSTPONED|CANCELED|CANCELLED|FORFEIT|SUSPENDED|ABANDONED/.test(st.name);
     const [hs, as] = Engine.LEAGUES[lg].soccer ? regulation(c, h, a, st.name) : [num(h.score), num(a.score)];
-    return { id: String(e.id), lg, date: e.date, state: off ? 'off' : st.state, done: !!st.completed && !off, gone: /CANCEL|FORFEIT|ABANDON/.test(st.name), detail: st.shortDetail || '', tbd: c.timeValid === false,
+    return { id: String(e.id), lg, date: e.date, state: off ? 'off' : st.state, done: !!st.completed && !off, gone: /CANCEL|FORFEIT|ABANDON/.test(st.name), detail: st.shortDetail || '', per: +(c.status || e.status).period || 0, clock: +(c.status || e.status).clock || 0, tbd: c.timeValid === false,
       home: team(h, lg), away: team(a, lg), hs, as, neutral: !!c.neutralSite, note: (c.notes && c.notes[0] && c.notes[0].headline) || '', tv: (c.broadcasts && c.broadcasts[0] && c.broadcasts[0].names && c.broadcasts[0].names[0]) || '',
       line: spread((c.odds || []).find(Boolean), lg), total: total((c.odds || []).find(Boolean), lg) };
   }
@@ -81,7 +81,7 @@ const Data = (() => {
     if (!r.ok) return null;
     const d = await r.json(), c = d.header && d.header.competitions && d.header.competitions[0]; if (!c) return null;
     const g = game({ id, date: c.date, competitions: [c] }, lg), o = (d.pickcenter || [])[0];
-    return g && { ...g, close: o ? num(o.spread) : null, closeTotal: o ? num(o.overUnder) : null };
+    return g && { ...g, ln: o ? { hl: num(o.spread), ho: num((o.homeTeamOdds || {}).spreadOdds), ao: num((o.awayTeamOdds || {}).spreadOdds), t: num(o.overUnder), oo: num(o.overOdds), uo: num(o.underOdds) } : {}, close: o ? num(o.spread) : null, closeTotal: o ? num(o.overUnder) : null };
   }
   return { board, summary, game, spread, total };
 })();

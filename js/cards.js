@@ -24,10 +24,17 @@ const Cards = (() => {
   const tierOf = ovr => TIERS.slice().reverse().find(t => ovr >= FLOOR[t]) || 'bronze';
   const key = p => p.lg + ':' + p.id;
   /* A league's players sorted into tiers. expect = steadied average, so three good games don't make an Icon. */
-  const ranked = (list, expect) => list.map(p => [expect(p), p]).sort((a, b) => b[0] - a[0]).map(([, p], i) => { const ovr = rating(i); return { ...p, ovr, tier: tierOf(ovr) }; });
+  /* NFL defenders are ranked at their own position, then the three positions take turns, so linemen aren't
+     buried under tackle totals and the best defenders rate as high as the best on offense. */
+  const unit = p => (p.lg !== 'nfl' ? '' : /^(DE|DT|NT|DL|EDGE)$/.test(p.pos) ? 'DL' : /^(LB|OLB|ILB|MLB)$/.test(p.pos) ? 'LB' : /^(CB|S|FS|SS|DB)$/.test(p.pos) ? 'DB' : '');
+  function ranked(list, expect) {
+    const def = ['LB', 'DL', 'DB'].map(u => list.filter(p => unit(p) === u)); if (!def.some(l => l.length)) return line(list, expect);
+    return line(list.filter(p => !unit(p)), expect).concat(def.flatMap((l, g) => line(l, expect, i => i * 3 + g)));
+  }
+  const line = (list, expect, at = i => i) => list.map(p => [expect(p), p]).sort((a, b) => b[0] - a[0]).map(([, p], i) => { const ovr = rating(at(i)); return { ...p, ovr, tier: tierOf(ovr) }; });
   function rate(list, expect) {
     const out = { bronze: [], silver: [], gold: [], elite: [], icon: [] };
-    ranked(list, expect).slice(0, 420).forEach(p => out[p.tier].push(p));
+    const n = { D: 0, O: 0 }; ranked(list, expect).forEach(p => { if (n[unit(p) ? 'D' : 'O']++ < 420) out[p.tier].push(p); });
     return out;
   }
   /* Brings owned cards up to date with a freshly loaded pool: trades, averages and conferences. */
@@ -133,11 +140,63 @@ const Cards = (() => {
   /* Which kinds of link a sport can have. */
   const kindsFor = sport => ['team', ...(sport === 'nfl' || sport === 'nba' ? ['college'] : []), 'country', 'group'];
 
+  /* ---------- auto lineup ---------- */
+  /* Fills a squad for one of three goals: 'rating', 'chem', or 'both', which is the most coins from a round of big
+     games (what the cards pay at their tiers, times chemistry). Climbs from many starting squads and keeps the best. */
+  function auto(sport, cards, goal, now) {
+    const sp = Field.spots(sport), last = sp.length - 1, next = sp.map(() => []), ids = new Map(), num = s => { if (!s) return 0; if (!ids.has(s)) ids.set(s, ids.size + 1); return ids.get(s); };
+    for (const [i, j] of Field.FORM[sport].next) { next[i].push(j); next[j].push(i); }
+    for (let i = 0; i < last; i++) { next[i].push(last); next[last].push(i); }
+    const x = cards.map(c => ({ c, r: ovr(c, now), pay: c.team ? 0 : BASE[c.tier] * (isHot(c, now) ? 1.5 : 1), t: num(c.lg + '|' + c.tid), g: c.team ? 0 : num('g|' + group(c)) * !!group(c), col: c.team ? 0 : num(college(c) && 'c|' + college(c)), nat: c.team ? 0 : num(country(c) && 'n|' + (Flags.of(country(c)) || country(c))) })).sort((a, b) => b.r - a.r || key(a.c).localeCompare(key(b.c)));
+    const can = sp.map(s => x.filter(a => Field.fits(s, a.c))), pair = (a, b) => (!a || !b ? 0 : (a.t === b.t ? LINKS.team : a.g && a.g === b.g ? LINKS.group : 0) + (a.col && a.col === b.col ? LINKS.college : 0) + (a.nat && a.nat === b.nat ? LINKS.country : 0));
+    const at = (cur, i) => next[i].reduce((s, j) => s + pair(cur[i], cur[j]), 0);
+    const worth = (n, r, pay, link) => { const ch = Math.min(100, link); return n * 1e7 + (goal === 'rating' ? r * 1000 + ch : goal === 'chem' ? ch * 1e4 + r : pay * (100 + ch) + r / 10); };
+    const sum = cur => { let n = 0, r = 0, pay = 0, link = 0; cur.forEach((a, i) => { if (a) { n++; r += a.r; pay += a.pay; link += at(cur, i); } }); return [n, r, pay, link / 2]; };
+    function climb(cur) {
+      let [n, r, pay, link] = sum(cur), score = worth(n, r, pay, link);
+      for (let go = true; go;) {
+        go = false;
+        for (let i = 0; i <= last; i++) {
+          const old = cur[i], spot = new Map(cur.map((a, j) => [a, j])); let top = null;
+          for (const a of can[i]) {
+            const j = spot.has(a) ? spot.get(a) : -1; if (a === old) continue;
+            /* A card already in the squad trades places, when the other one can play there. */
+            if (j >= 0 && old && !Field.fits(sp[j], old.c)) continue;
+            const before = at(cur, i) + (j >= 0 ? at(cur, j) - (next[i].includes(j) ? pair(old, a) : 0) : 0);
+            cur[i] = a; if (j >= 0) cur[j] = old;
+            const l = link - before + at(cur, i) + (j >= 0 ? at(cur, j) - (next[i].includes(j) ? pair(old, a) : 0) : 0);
+            const add = j < 0, v = [n + (add && !old ? 1 : 0), r + (add ? a.r - (old ? old.r : 0) : 0), pay + (add ? a.pay - (old ? old.pay : 0) : 0), l], w = worth(...v);
+            cur[i] = old; if (j >= 0) cur[j] = a;
+            if (w > score + 1e-6 && (!top || w > top.w)) top = { w, a, j, v };
+          }
+          if (top) { cur[i] = top.a; if (top.j >= 0) cur[top.j] = old; [n, r, pay, link] = top.v; score = top.w; go = true; }
+        }
+      }
+      return { cur, score };
+    }
+    const of = new Map(x.map(a => [a.c, a])), seat = l => Field.seat(sport, l.map(a => a.c)).map(c => (c ? of.get(c) : null));
+    /* Starting squads: the best rated, then one built around each big group of cards that link. */
+    const sets = {}; for (const a of x) for (const k of ['t', 'g', 'col', 'nat']) if (a[k]) (sets[k + a[k]] = sets[k + a[k]] || []).push(a);
+    const starts = [x].concat(Object.values(sets).filter(l => l.length > 1).sort((a, b) => b.length - a.length).slice(0, 24).map(l => [...l, ...x.filter(a => !l.includes(a))]));
+    let best = null; const keep = s => { if (!best || s.score > best.score + 1e-6) best = { cur: s.cur.slice(), score: s.score }; };
+    for (const s of starts) keep(climb(seat(s)));
+    /* Then shake the best one and climb again. Seeded, so the same cards always give the same squad. */
+    let seed = 7; const rnd = n => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+    for (let t = 0; t < 60; t++) {
+      const cur = best.cur.slice();
+      for (let k = 0; k < 3 + (t % 3); k++) { const i = rnd(sp.length), l = can[i]; if (!l.length) continue; const a = l[rnd(l.length)]; if (!cur.includes(a)) cur[i] = a; }
+      keep(climb(cur));
+    }
+    return best.cur.map(a => (a ? a.c : null));
+  }
+
   /* ---------- starter packs: free Silver packs that together fill every spot ---------- */
-  const starterCount = sport => Math.ceil((Field.spots(sport).length - 1) / PACKS.silver.n);
+  /* NFL defense starts on a fresh pack, so anyone who opened the first three gets the defenders in the rest. */
+  const starterSpots = sport => { const sp = Field.spots(sport).slice(0, -1); return sport === 'nfl' ? [...sp.slice(0, 7), null, null, ...sp.slice(7)] : sp; };
+  const starterCount = sport => Math.ceil(starterSpots(sport).length / PACKS.silver.n);
   const startersLeft = (cards, sport) => Math.max(0, starterCount(sport) - (cards.starters[sport] || 0));
   function drawStarter(sport, no, pool, own, rng) {
-    const P = PACKS.silver, sp = Field.spots(sport).slice(0, -1).slice(no * P.n, no * P.n + P.n), got = [];
+    const P = PACKS.silver, sp = starterSpots(sport).slice(no * P.n, no * P.n + P.n), got = [];
     for (let i = 0; i < P.n; i++) {
       const ok = p => !got.includes(p) && !own[key(p)] && (!sp[i] || Field.fits(sp[i], p)), have = got.some(p => p.tier !== 'bronze');
       let t = roll(P.odds, rng, i === P.n - 1 && !have ? P.sure : 0);
@@ -175,6 +234,6 @@ const Cards = (() => {
 
   /* A team you read well: 8 or more decided picks in its games, and 62% right. */
   const teamCards = teams => teams.filter(t => t.rec.d >= 8 && t.rec.pct >= 0.62).map(t => ({ id: 't' + t.id, lg: t.lg, nm: t.nm, sh: t.nm, pos: 'Team', tid: String(t.id), ab: t.ab, c: t.c, logo: t.logo, img: false, avg: 0, ovr: Math.min(99, Math.round(84 + t.rec.z * 3.5 + t.rec.d / 10)), tier: 'icon', team: 1, w: t.rec.w, l: t.rec.l }));
-  return { TIERS, NAMES, PACKS, TRADE, HOT_DAYS, HOT_UP, POOLS, poolOf, sync, ripe, rerate, squadsFrom, blank, rating, tierOf, key, rate, roll, draw, add, earnedPacks, waiting, isHot, ovr, group, groupWord, groupShort, country, college, LINKS, kindsFor, starterCount, startersLeft, drawStarter, chemistry, payout, tradeOk, spare, take, teamCards };
+  return { TIERS, NAMES, PACKS, TRADE, HOT_DAYS, HOT_UP, POOLS, poolOf, sync, ripe, rerate, squadsFrom, blank, rating, tierOf, key, rate, roll, draw, add, earnedPacks, waiting, isHot, ovr, group, groupWord, groupShort, country, college, LINKS, kindsFor, starterCount, startersLeft, drawStarter, chemistry, auto, unit, payout, tradeOk, spare, take, teamCards };
 })();
 if (typeof module === 'object') module.exports = Cards;
