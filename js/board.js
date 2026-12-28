@@ -62,8 +62,8 @@ const Board = (() => {
       return out;
     }
     const kind = x => ['on', 'pre', 'fin'][x.at], head = x => `${x.at === 0 ? '<i class="lv">Live</i>' : ''}<span class="tm-s">${esc(statusOf(x))}</span><span class="tv">${esc(E.LEAGUES[x.lg].soccer ? E.LEAGUES[x.lg].name : x.at === 1 && x.g ? x.g.tv : '')}</span>`;
-    /* A pick as a solid strip: white before the game, then green, red or gray. A tap changes it until the game starts. */
-    const strip = (q, x) => { const w = word(q, x, 1), body = `<span>${esc(say(q, 1))}</span><small>${w}</small>`; return canEdit(q) ? `<button class="pc" data-a="edit" data-id="${esc(q.id)}" aria-label="Your pick, ${esc(say(q))}. Change it">${body}</button>` : `<span class="pc ${stands(q, x)}">${body}</span>`; };
+    /* A pick as a row at the foot of a tile, with its price until there is a score. A tap changes it until the game starts. */
+    const strip = (q, x) => { const w = word(q, x, 1) || sgn(q.odds), body = `<span>${esc(say(q, 1))}</span><small>${w}</small>`; return canEdit(q) ? `<button class="pc" data-a="edit" data-id="${esc(q.id)}" aria-label="Your pick, ${esc(say(q))}. Change it">${body}</button>` : `<span class="pc ${stands(q, x)}">${body}</span>`; };
     function tile(x) {
       const sc = scores(x), row = s => `<p>${badge(x.p[s])}<span class="ab">${esc(x.p[s].ab)}</span>${sc[s]}</p>`;
       return `<article class="tl ${kind(x)}"><div class="hd">${head(x)}</div>${row('away')}${row('home')}<div class="pks">${x.picks.map(q => strip(q, x)).join('')}</div></article>`;
