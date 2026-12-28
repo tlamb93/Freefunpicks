@@ -102,9 +102,18 @@ const Players = (() => {
     if (!mem[key]) (mem[key] = json(`site/v2/sports/${Engine.LEAGUES[lg].path}/teams?limit=1000`).then(d => Object.fromEntries(d.sports[0].leagues[0].teams.map(({ team: t }) => [String(t.id), { ab: t.abbreviation || '', nm: t.displayName || '', c: /^[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '555555', logo: ((t.logos || [])[0] || {}).href || '' }])))).catch(() => { delete mem[key]; });
     return mem[key];
   }
-  /* Everyone in a league, with team colors. */
+  /* College card pools: the power conferences only, as ESPN numbers them. The fifth is the Pac-12 in
+     football (plus Notre Dame) and the Big East in basketball. */
+  const POWER = { cfb: { 1: 'ACC', 4: 'Big 12', 5: 'Big Ten', 8: 'SEC', 9: 'Pac-12', 18: 'Notre Dame' }, cbb: { 2: 'ACC', 4: 'Big East', 7: 'Big Ten', 8: 'Big 12', 23: 'SEC' } };
+  const POWER_Q = { cfb: ['limit=30&category=offense:passing&sort=passing.passingYards:desc', 'limit=60&category=offense:rushing&sort=rushing.rushingYards:desc', 'limit=80&category=offense:receiving&sort=receiving.receivingYards:desc'], cbb: ['limit=130&sort=offensive.points:desc'] };
+  function power(lg) {
+    const key = 'power.' + lg, path = Engine.LEAGUES[lg].path;
+    if (!mem[key]) (mem[key] = Promise.all(Object.entries(POWER[lg]).map(async ([id, cf]) => fromSeason(lg, await Promise.all(POWER_Q[lg].map(q => json(`common/v3/sports/${path}/statistics/byathlete?isqualified=false&conference=${id}&${q}`)))).filter(p => cf !== 'Notre Dame' || p.tid === '87').map(p => ({ ...p, cf })))).then(x => x.flat())).catch(() => { delete mem[key]; });
+    return mem[key];
+  }
+  /* Everyone in a league's card pool, with team colors. */
   async function league(lg) {
-    const T = await teams(lg), list = Engine.LEAGUES[lg].soccer ? (await Promise.all(Object.keys(T).map(t => season(lg, t)))).flat() : await season(lg);
+    const T = await teams(lg), list = Engine.LEAGUES[lg].soccer ? (await Promise.all(Object.keys(T).map(t => season(lg, t)))).flat() : POWER[lg] ? await power(lg) : await season(lg);
     return list.filter(p => T[p.tid]).map(p => ({ ...p, ...T[p.tid], nm: p.nm }));
   }
   /* Season averages for a league, kept for half a day. Soccer loads by team.

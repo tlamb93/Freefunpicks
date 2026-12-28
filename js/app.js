@@ -25,9 +25,9 @@
     if (o.cards && typeof o.cards === 'object') {
       const c = o.cards, obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {}), k = b.cards;
       for (const [key, x] of Object.entries(obj(c.own))) if (x && E.LEAGUES[x.lg] && Cards.key(x) === key && Cards.TIERS.includes(x.tier) && +x.ovr > 0 && +x.n > 0 && !isNaN(new Date(x.at))) k.own[key] = { ...x, nm: String(x.nm || ''), sh: String(x.sh || x.nm || ''), tid: String(x.tid), avg: +x.avg || 0, ovr: +x.ovr, n: Math.floor(+x.n), coins: +x.coins || 0, logo: /^https:\/\/a\.espncdn\.com\//.test(x.logo || '') ? x.logo : '' };
-      k.squad = (Array.isArray(c.squad) ? c.squad : []).filter((x, i, a) => k.own[x] && a.indexOf(x) === i).slice(0, Cards.SQUAD);
+      k.squads = Cards.squadsFrom(c, k.own); k.sport = Cards.POOLS[c.sport] ? c.sport : (Object.values(k.own)[0] ? Cards.poolOf(Object.values(k.own)[0].lg) : 'nfl');
       k.spent = Math.max(0, +c.spent || 0); k.earned = Math.max(0, +c.earned || 0); k.opened = obj(c.opened); k.played = obj(c.played); k.days = obj(c.days);
-      k.log = (Array.isArray(c.log) ? c.log : []).filter(x => x && isFinite(x.fp) && isFinite(x.avg) && isFinite(x.coins) && /^\d{4}-\d\d-\d\d$/.test(x.day)).map(x => ({ ...x, fp: +x.fp, avg: +x.avg, coins: +x.coins }));
+      k.log = (Array.isArray(c.log) ? c.log : []).filter(x => x && isFinite(x.fp) && isFinite(x.avg) && isFinite(x.coins) && /^\d{4}-\d\d-\d\d$/.test(x.day)).map(x => ({ ...x, fp: +x.fp, avg: +x.avg, coins: +x.coins, lg: E.LEAGUES[x.lg] ? x.lg : (Object.values(k.own).find(y => y.nm === x.nm) || {}).lg }));
     }
     if (o.backup && o.backup.at) b.backup = { at: o.backup.at, n: +o.backup.n || 0 };
     return b;
@@ -452,7 +452,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
   document.addEventListener('click', e => { if (e.target.id === 'modal') return close(); const b = e.target.closest('[data-a]'); if (b && !b.disabled && act[b.dataset.a]) act[b.dataset.a](b.dataset); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal').innerHTML) close(); });
   document.addEventListener('input', e => { if (e.target.id === 'q') { ui.q = e.target.value; draw(); } if (e.target.id === 'lq') { ui.lq = e.target.value; draw(); } });
-  document.addEventListener('change', e => { const k = { 'f-time': 'stat', 'f-lg': 'lg2', 'f-mk': 'mk', lsort: 'lsort', plg: 'plg', clg: 'clg', ctier: 'ctier', csort: 'csort' }[e.target.id]; if (k) { ui[k] = e.target.value; draw(); } });
+  document.addEventListener('change', e => { const k = { 'f-time': 'stat', 'f-lg': 'lg2', 'f-mk': 'mk', lsort: 'lsort', clg: 'clg', ctier: 'ctier', csort: 'csort' }[e.target.id]; if (k) { ui[k] = e.target.value; draw(); } });
   document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'nf') { S.name = $('#nm').value.trim().slice(0, 24); $('#nm').blur(); commit(); toast('Saved'); } });
   addEventListener('storage', e => { if (e.key === KEY) { store = load(); if (!S.sample) S = store; derive(); draw(); } });
   let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; draw(); } });

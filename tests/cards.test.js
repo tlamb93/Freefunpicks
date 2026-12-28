@@ -23,9 +23,11 @@ test('winning picks earn packs, Locks earn the best, and opened ones are used up
   assert.deepEqual(C.waiting({ picks, cards }), { bronze: 1, silver: 2, gold: 1 }); assert.equal(C.earnedPacks(picks).toNext, 2);
   cards.opened = { gold: 1, silver: 5 }; assert.deepEqual(C.waiting({ picks, cards }), { bronze: 1, silver: 0, gold: 0 });
 });
-test('teammates and league mates build chemistry, up to 100%', () => {
+test('teammates and league or conference mates build chemistry, up to 100%', () => {
   const c = (lg, tid) => ({ lg, tid });
-  assert.equal(C.chemistry([c('nba', '1'), c('nba', '1'), c('nba', '2'), c('nfl', '1')]).boost, 15 + 6);
+  assert.equal(C.chemistry([c('nba', '1'), c('nba', '1'), c('nba', '2'), c('nfl', '1')]).boost, 20);
+  assert.equal(C.chemistry([c('epl', '1'), c('epl', '2'), c('mls', '3')]).boost, 5);
+  assert.equal(C.chemistry([{ ...c('cfb', '1'), cf: 'SEC' }, { ...c('cfb', '2'), cf: 'SEC' }, { ...c('cfb', '3'), cf: 'ACC' }, c('cfb', '4'), c('cfb', '5')]).boost, 5);
   assert.equal(C.chemistry(Array(6).fill(c('nba', '1'))).boost, 100); assert.equal(C.chemistry([]).boost, 0);
 });
 test('big games pay, ordinary ones do not, and squad, chemistry and hot cards add up', () => {
@@ -40,7 +42,7 @@ test('hot cards rate higher for a week, then go back', () => {
 });
 test('trade-ins use extras first and protect the squad', () => {
   const own = {}, b = pool.bronze.slice(0, 5); b.forEach(p => C.add(own, p, 'now')); C.add(own, b[0], 'now'); const k = b.map(C.key), squad = [k[1]];
-  assert.equal(own[k[0]].n, 2); const s = C.spare(own, squad, 'bronze'); assert.deepEqual(s.extra, [k[0]]); assert.ok(!s.rest.includes(k[1]));
+  assert.equal(own[k[0]].n, 2); const s = C.spare(own, squad, 'bronze', 'nba'); assert.deepEqual(s.extra, [k[0]]); assert.ok(!s.rest.includes(k[1]));
   const five = s.extra.concat(s.rest).slice(0, 5); assert.equal(C.tradeOk(own, squad, five), true);
   assert.equal(C.tradeOk(own, squad, k), false); assert.equal(C.tradeOk(own, squad, five.slice(1)), false); assert.equal(C.tradeOk(own, [], [k[1], k[1], k[2], k[3], k[4]]), false);
   C.take(own, five); assert.deepEqual(Object.keys(own), [k[1]]);
@@ -49,4 +51,10 @@ test('reading a team well unlocks its card', () => {
   const t = (w, l) => ({ id: '15', lg: 'nfl', nm: 'Dolphins', ab: 'MIA', rec: { d: w + l, w, l, pct: w / (w + l), z: 1 } });
   assert.equal(C.teamCards([t(4, 1), t(5, 5)]).length, 0); const [c] = C.teamCards([t(7, 3)]); assert.equal(c.nm, 'Dolphins'); assert.ok(c.ovr > 80);
   assert.equal(C.chemistry([c, { lg: 'nfl', tid: '15' }]).team, 1);
+});
+test('each sport is its own pool: old mixed squads split up and trades stay inside a sport', () => {
+  const own = {}; [['nba', 1], ['nfl', 1], ['nba', 2], ['epl', 1], ['mls', 1]].forEach(([lg, id]) => C.add(own, { id: '' + id, lg, nm: 'x', tier: 'bronze', ovr: 60 }, 'now'));
+  assert.deepEqual(C.squadsFrom({ squad: ['nba:1', 'nfl:1', 'nba:2', 'epl:1', 'gone:1'] }, own), { nba: ['nba:1', 'nba:2'], nfl: ['nfl:1'], soccer: ['epl:1'] });
+  assert.deepEqual(C.squadsFrom({ squads: { nba: ['nba:1'] } }, own), { nba: ['nba:1'] });
+  assert.equal(C.tradeOk(own, [], ['nba:1', 'nfl:1', 'nba:2', 'epl:1', 'mls:1']), false); assert.deepEqual(C.spare(own, [], 'bronze', 'soccer').rest, ['epl:1', 'mls:1']);
 });
