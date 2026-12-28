@@ -36,3 +36,19 @@ t('sample season works through every screen function', () => {
   a.equal(E.achievements(s, r).length, E.ACHIEVEMENTS.length); a.equal(E.quests(s, new Date()).length, 5); E.splits(s.picks); E.teams(s.picks);
 });
 t('slate day follows US Eastern time', () => { a.equal(E.slate('2026-12-28T01:20Z'), '2026-12-27'); a.equal(E.weekOf(new Date(2026, 11, 27, 12)), '2026-12-21'); });
+t('totals grade, flip and stay out of spread-only stats', () => {
+  a.equal(E.grade('over', 44.5, 24, 21), 'W'); a.equal(E.grade('under', 44.5, 24, 21), 'L'); a.equal(E.grade('over', 45, 24, 21), 'P'); a.equal(E.margin('under', 47, 24, 21), 2);
+  const p = P({ side: 'over', line: 44.5, res: 'W', hs: 24, as: 21 }), f = E.flip(p, 'under'); a.equal(f.line, 44.5); a.equal(f.res, 'L');
+  a.equal(E.edge(p, 46), 1.5); a.equal(E.edge({ ...p, side: 'under' }, 46), -1.5); a.equal(E.edge(P({ line: -3 }), -4), 1);
+  const s = { picks: [p] }, x = E.facts(s, E.replay(s)); a.deepEqual([x.dogs, x.bigdog, x.overs], [0, 0, 1]);
+  const T = E.teams([p]); a.equal(T.length, 2); a.equal(T[0].recTot.w, 1); a.equal(T[0].recOn.n, 0);
+});
+t('names a team whose totals you read well', () => {
+  const ps = []; for (let i = 0; i < 10; i++) ps.push(P({ side: 'under', line: 44.5, res: 'W', hs: 10, as: 10, away: { id: 'q' + i, nm: 'Q' + i } }));
+  for (let i = 0; i < 30; i++) ps.push(P({ lg: 'nba', side: E.hash('s' + i) % 2 ? 'over' : 'under', line: 220, res: E.hash('r' + i) % 2 ? 'W' : 'L', hs: 1, as: 0, home: { id: 'h' + i % 7, nm: 'T' + i % 7 }, away: { id: 'v' + i % 5, nm: 'U' + i % 5 } }));
+  a.ok(E.insights(ps, 12).some(x => /10-0 on (totals|unders) in Dolphins games/.test(x.title)), E.insights(ps, 12).map(x => x.title).join());
+});
+t('reads the total from the odds feed', () => {
+  global.Engine = E; const D = require('../js/data.js'), o = { overUnder: 50.5, total: { over: { close: { line: 'o50.5', odds: '-111' }, open: { line: 'o48.5' } }, under: { close: { line: 'u50.5', odds: '-108' } } } };
+  a.deepEqual(D.total(o, 'nfl'), { line: 50.5, oo: -111, uo: -108, open: 48.5 }); a.equal(D.total({}, 'nfl'), null); a.equal(D.total({ overUnder: 44, total: { over: { close: { odds: 'OFF' } } } }, 'nfl').oo, -110);
+});

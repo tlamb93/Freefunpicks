@@ -21,6 +21,14 @@ function sampleSeason() {
     const hl = small ? (R() < 0.6 ? -1.5 : 1.5) : (R() < 0.62 ? -1 : 1) * (Math.floor(R() * (lg === 'cfb' || lg === 'cbb' ? 36 : 20)) / 2 + 1);
     const line = side === 'home' ? hl : -hl, odds = small ? (line < 0 ? 165 : -200) : -110, oppOdds = small ? (line < 0 ? -200 : 165) : -110;
     const p = { id: 's' + i, lg, date: d.toISOString(), at: new Date(d - R() * 30 * 36e5).toISOString(), side, line, odds, oppOdds, conf: R() < 0.62 ? 1 : R() < 0.72 ? 2 : 3, home, away };
+    if (R() < 0.35) {
+      const base = { nfl: 45, cfb: 53, nba: 228, cbb: 146, nhl: 6, mlb: 8.5 }[lg], ln = small ? base + [0, 0.5, -0.5][Math.floor(R() * 3)] : base + Math.floor(R() * 24 - 12) / 2, over = R() < 0.55;
+      Object.assign(p, { id: 's' + i, gid: 's' + i, side: over ? 'over' : 'under', line: ln, odds: -110, oppOdds: -110 });
+      let q = 0.53; if (home.nm === 'Chiefs' || away.nm === 'Chiefs') q = over ? 0.2 : 0.85; if (lg === 'nba' && !over) q += 0.14; if (lg === 'cfb' && over) q -= 0.14;
+      const up = (R() < q) === over, sum = Math.max(1, up ? Math.floor(ln) + 1 + Math.floor(R() * (small ? 3 : 14)) : Math.ceil(ln) - 1 - Math.floor(R() * (small ? 3 : 14))), hs = Math.max(0, Math.min(sum, Math.floor(sum / 2) + Math.floor(R() * 5) - 2));
+      p.hs = hs; p.as = sum - hs; p.openLine = ln + (small ? 0 : [-1, 0, 0, 1][Math.floor(R() * 4)]); p.closeLine = ln + (small ? 0 : [-1, 0, 0.5][Math.floor(R() * 3)]);
+      p.res = Engine.grade(p.side, ln, p.hs, p.as); picks.push(p); continue;
+    }
     let w = Engine.fair(p) + 0.03;
     const me = p[side].nm, op = p[Engine.other(side)].nm;
     if (me === 'Dolphins') w += 0.3; if (me === 'Cowboys') w -= 0.3; if (op === 'Lakers') w += 0.25;

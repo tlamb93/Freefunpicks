@@ -21,7 +21,13 @@
   const profit = o => (o > 0 ? o / 100 : 100 / -o);          // per 1 unit
   const implied = o => (o > 0 ? 100 / (o + 100) : -o / (-o + 100));
   const toAmerican = p => (p >= 0.5 ? -Math.round((100 * p) / (1 - p)) : Math.round((100 * (1 - p)) / p));
-  const other = s => (s === 'home' ? 'away' : 'home');
+  const FLIP = { home: 'away', away: 'home', over: 'under', under: 'over' };
+  const other = s => FLIP[s];
+  /* A pick is on the spread (side home/away) or the total (side over/under). */
+  const isTotal = p => p.side === 'over' || p.side === 'under';
+  const gameOf = p => p.gid || p.id;
+  /* Points gained against another number, such as the opener or the close. */
+  const edge = (p, ref) => (p.side === 'over' ? ref - p.line : p.line - ref);
   /* Chance the side covers, with the book's margin taken out. */
   function fair(p) {
     const a = implied(p.odds), b = implied(p.oppOdds || p.odds);
@@ -29,7 +35,7 @@
   }
 
   /* ---------- grading ---------- */
-  function margin(side, line, hs, as) { return (side === 'home' ? hs - as : as - hs) + line; }
+  function margin(side, line, hs, as) { return side === 'over' ? hs + as - line : side === 'under' ? line - hs - as : (side === 'home' ? hs - as : as - hs) + line; }
   function grade(side, line, hs, as) {
     const m = margin(side, line, hs, as);
     return m > 0 ? 'W' : m < 0 ? 'L' : 'P';
@@ -60,15 +66,15 @@
     return { level: n, into: Math.floor(left), need: levelCost(n) };
   }
   const RANKS = [
-    { id: 'crumb', name: 'Crumb', min: 0 },
-    { id: 'jelly', name: 'Jellybean', min: 920 },
-    { id: 'gumdrop', name: 'Gumdrop', min: 1000 },
-    { id: 'taffy', name: 'Taffy', min: 1060 },
-    { id: 'pepper', name: 'Peppermint', min: 1130 },
-    { id: 'rock', name: 'Rock Candy', min: 1210 },
-    { id: 'truffle', name: 'Truffle', min: 1300 },
-    { id: 'baron', name: 'Sugar Baron', min: 1420 },
-    { id: 'confect', name: 'Grand Confectioner', min: 1560 },
+    { id: 'crumb', name: 'Iron', min: 0 },
+    { id: 'jelly', name: 'Copper', min: 920 },
+    { id: 'gumdrop', name: 'Bronze', min: 1000 },
+    { id: 'taffy', name: 'Silver', min: 1060 },
+    { id: 'pepper', name: 'Gold', min: 1130 },
+    { id: 'rock', name: 'Platinum', min: 1210 },
+    { id: 'truffle', name: 'Diamond', min: 1300 },
+    { id: 'baron', name: 'Master', min: 1420 },
+    { id: 'confect', name: 'Legend', min: 1560 },
   ];
   const rankIndex = r => { let i = 0; RANKS.forEach((k, j) => { if (r >= k.min) i = j; }); return i; };
   const streakBoost = s => (s >= 10 ? 0.5 : s >= 5 ? 0.25 : s >= 3 ? 0.1 : 0);
@@ -121,16 +127,17 @@
   const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); return (h ^ (h >>> 13)) >>> 0; };
   const favSide = p => { const hl = p.side === 'home' ? p.line : -p.line; return hl < 0 ? 'home' : hl > 0 ? 'away' : null; };
   const RIVALS = [
-    { id: 'chalk', name: 'Chalk Charlie', bio: 'Takes every favorite', side: p => favSide(p) || 'home' },
-    { id: 'dog', name: 'Underdog Daisy', bio: 'Takes every underdog', side: p => other(favSide(p) || 'home') },
-    { id: 'homer', name: 'Homer Hank', bio: 'Always takes the home team', side: () => 'home' },
-    { id: 'road', name: 'Road Rosie', bio: 'Always takes the road team', side: () => 'away' },
-    { id: 'coin', name: 'Coin Flip Carl', bio: 'Flips a coin on every game', side: p => (hash('c' + p.id) % 2 ? 'home' : 'away') },
-    { id: 'evil', name: 'Your evil twin', bio: 'Takes the other side of every pick', side: p => other(p.side) },
+    { id: 'chalk', name: 'Chalk Charlie', bio: 'Favorites and overs', side: p => (isTotal(p) ? 'over' : favSide(p) || 'home') },
+    { id: 'dog', name: 'Underdog Daisy', bio: 'Underdogs and unders', side: p => (isTotal(p) ? 'under' : other(favSide(p) || 'home')) },
+    { id: 'homer', name: 'Homer Hank', bio: 'Home teams and overs', side: p => (isTotal(p) ? 'over' : 'home') },
+    { id: 'road', name: 'Road Rosie', bio: 'Road teams and unders', side: p => (isTotal(p) ? 'under' : 'away') },
+    { id: 'coin', name: 'Coin Flip Carl', bio: 'Flips a coin on every game', side: p => { const h = hash('c' + p.id) % 2; return isTotal(p) ? (h ? 'over' : 'under') : h ? 'home' : 'away'; } },
+    { id: 'evil', name: 'Your opposite', bio: 'Takes the other side of every pick', side: p => other(p.side) },
   ];
   function flip(p, side) {
     if (side === p.side) return p;
-    return { ...p, side, line: -p.line, odds: p.oppOdds, oppOdds: p.odds, conf: 1, res: settled(p) ? grade(side, -p.line, p.hs, p.as) : p.res };
+    const line = isTotal(p) ? p.line : -p.line;
+    return { ...p, side, line, odds: p.oppOdds, oppOdds: p.odds, conf: 1, res: settled(p) ? grade(side, line, p.hs, p.as) : p.res };
   }
   function rivals(picks) {
     const done = picks.filter(settled);
@@ -146,29 +153,39 @@
     return o;
   };
   const SIZES = [[3, '3 or less'], [6.5, '3.5 to 6.5'], [10, '7 to 10'], [17, '10.5 to 17'], [999, 'over 17']];
+  const HIGH = { nfl: 45, cfb: 52, nba: 230, cbb: 145, nhl: 6.5, mlb: 8.5 };      // where a total starts to count as high
   const sizeOf = l => SIZES.find(s => Math.abs(l) <= s[0])[1];
 
   /* Each trait: d = dimension, v = value, t = short label, s = how it reads in a sentence. */
   function traits(p, prev) {
     if (p._t && p._tp === (prev ? prev.res : 0)) return p._t;
-    const me = p[p.side], opp = p[other(p.side)], et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
+const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     const t = [
       { d: 'League', v: p.lg, t: L.name, s: 'in ' + ({ cfb: 'college football', cbb: 'college basketball' }[p.lg] || 'the ' + L.name) },
-      { d: 'Backing', v: p.lg + me.id, t: me.nm, s: 'backing ' + teamThe(p.lg, me.nm), team: 1 },
-      { d: 'Fading', v: p.lg + opp.id, t: opp.nm, s: 'picking against ' + teamThe(p.lg, opp.nm), team: 1 },
-      { d: 'Side', v: p.line < 0 ? 'fav' : 'dog', t: p.line < 0 ? 'Favorites' : 'Underdogs', s: p.line < 0 ? 'on favorites' : 'on underdogs' },
+      { d: 'Bet type', v: tot ? 't' : 's', t: tot ? 'Totals' : 'Spreads', s: tot ? 'on totals' : 'on spreads' },
       { d: 'Day', v: et.weekday, t: et.weekday, s: 'on ' + et.weekday + 's' },
       { d: 'Start time', v: h < 15 ? 'early' : h < 19 ? 'late' : h < 22 ? 'night' : 'west', t: h < 15 ? 'Before 3 PM ET' : h < 19 ? '3 to 7 PM ET' : h < 22 ? '7 to 10 PM ET' : 'After 10 PM ET', s: h < 15 ? 'in early games' : h < 19 ? 'in late-afternoon games' : h < 22 ? 'in prime-time games' : 'in late-night games' },
       { d: 'Confidence', v: p.conf, t: CONF[p.conf].name, s: 'on your ' + CONF[p.conf].name + ' picks' },
     ];
-    if (!p.neutral) t.push({ d: 'Venue', v: p.side, t: p.side === 'home' ? 'Home teams' : 'Road teams', s: p.side === 'home' ? 'on home teams' : 'on road teams' });
-    if (L.kind === 'big') t.push({ d: 'Spread size', v: sizeOf(p.line), t: sizeOf(p.line), s: 'when the spread is ' + sizeOf(p.line) });
-    else t.push({ d: 'Price', v: p.odds > 0 ? 'plus' : 'minus', t: p.odds > 0 ? 'Plus money' : 'Minus money', s: p.odds > 0 ? 'at plus money' : 'at minus money' });
+    if (tot) {
+      t.push({ d: 'Over/under', v: p.side, t: p.side === 'over' ? 'Overs' : 'Unders', s: 'on ' + p.side + 's', lead: 1 });
+      for (const k of ['away', 'home']) t.push({ d: 'Team totals', v: p.lg + p[k].id, t: p[k].nm, s: 'on totals in ' + p[k].nm + ' games', team: 1, tot: 1 });
+      const hi = p.line >= HIGH[p.lg];
+      t.push({ d: 'Total size', v: hi ? 'high' : 'low', t: hi ? 'High totals' : 'Low totals', s: hi ? 'when the total is set high' : 'when the total is set low' });
+    } else {
+      const me = p[p.side], opp = p[other(p.side)];
+      t.push({ d: 'Backing', v: p.lg + me.id, t: me.nm, s: 'backing ' + teamThe(p.lg, me.nm), team: 1 },
+        { d: 'Fading', v: p.lg + opp.id, t: opp.nm, s: 'picking against ' + teamThe(p.lg, opp.nm), team: 1 },
+        { d: 'Side', v: p.line < 0 ? 'fav' : 'dog', t: p.line < 0 ? 'Favorites' : 'Underdogs', s: p.line < 0 ? 'on favorites' : 'on underdogs', lead: 1 });
+      if (!p.neutral) t.push({ d: 'Venue', v: p.side, t: p.side === 'home' ? 'Home teams' : 'Road teams', s: p.side === 'home' ? 'on home teams' : 'on road teams', lead: 1 });
+      if (L.kind === 'big') t.push({ d: 'Spread size', v: sizeOf(p.line), t: sizeOf(p.line), s: 'when the spread is ' + sizeOf(p.line) });
+      if (me.rk || opp.rk) t.push(me.rk && opp.rk ? { d: 'College rank', v: 'both', t: 'Ranked vs ranked', s: 'in ranked matchups' } : me.rk ? { d: 'College rank', v: 'on', t: 'Backing a ranked team', s: 'backing ranked teams' } : { d: 'College rank', v: 'vs', t: 'Against a ranked team', s: 'going against ranked teams' });
+    }
+    if (L.kind === 'small') t.push({ d: 'Price', v: p.odds > 0 ? 'plus' : 'minus', t: p.odds > 0 ? 'Plus money' : 'Minus money', s: p.odds > 0 ? 'at plus money' : 'at minus money' });
     if (p.openLine != null && p.openLine !== p.line) {
-      const got = p.line > p.openLine;
+      const got = edge(p, p.openLine) > 0;
       t.push({ d: 'Line move', v: got ? 'better' : 'worse', t: got ? 'Better than the opener' : 'Worse than the opener', s: got ? 'when you beat the opening number' : 'when the line moved against you' });
     }
-    if (me.rk || opp.rk) t.push(me.rk && opp.rk ? { d: 'College rank', v: 'both', t: 'Ranked vs ranked', s: 'in ranked matchups' } : me.rk ? { d: 'College rank', v: 'on', t: 'Backing a ranked team', s: 'backing ranked teams' } : { d: 'College rank', v: 'vs', t: 'Against a ranked team', s: 'going against ranked teams' });
     if (p.at) {
       const lead = (new Date(p.date) - new Date(p.at)) / 36e5;
       t.push(lead < 1 ? { d: 'Timing', v: 'last', t: 'Last hour', s: 'when you pick in the last hour' } : lead < 12 ? { d: 'Timing', v: 'day', t: 'Same day', s: 'when you pick on game day' } : { d: 'Timing', v: 'early', t: '12+ hours early', s: 'when you pick 12 or more hours early' });
@@ -196,15 +213,16 @@
   /* ---------- teams ---------- */
   function teams(picks) {
     const m = {};
-    const get = (lg, t) => (m[lg + t.id] = m[lg + t.id] || { key: lg + t.id, lg, id: t.id, nm: t.nm, ab: t.ab, c: t.c, on: [], against: [] });
+    const get = (lg, t) => (m[lg + t.id] = m[lg + t.id] || { key: lg + t.id, lg, id: t.id, nm: t.nm, ab: t.ab, c: t.c, logo: t.logo, on: [], against: [], totals: [] });
     for (const p of picks.filter(settled).sort(byTime)) {
+      if (isTotal(p)) { get(p.lg, p.home).totals.push(p); get(p.lg, p.away).totals.push(p); continue; }
       Object.assign(get(p.lg, p[p.side]), { c: p[p.side].c }).on.push(p);
       get(p.lg, p[other(p.side)]).against.push(p);
     }
     return Object.values(m).map(t => {
-      const all = t.on.concat(t.against).sort(byTime);
+      const all = t.on.concat(t.against, t.totals).sort(byTime);
       const cm = t.on.filter(p => p.hs != null).map(p => margin(p.side, p.line, p.hs, p.as));
-      return { ...t, all, recOn: record(t.on), recVs: record(t.against), rec: record(all), avgCover: cm.length ? cm.reduce((a, b) => a + b, 0) / cm.length : null };
+      return { ...t, all, recOn: record(t.on), recVs: record(t.against), recTot: record(t.totals), rec: record(all), avgCover: cm.length ? cm.reduce((a, b) => a + b, 0) / cm.length : null };
     });
   }
 
@@ -220,6 +238,7 @@
         add(t[a].d + t[a].v, [t[a]], i);
         for (let b = a + 1; b < t.length; b++) {
           if (t[a].team && (t[b].team || t[b].d === 'League')) continue;
+          if ((t[a].d === 'Bet type' && (t[b].team || t[b].lead || /size|rank/.test(t[b].d))) || (t[b].d === 'Bet type' && (t[a].team || t[a].lead))) continue;
           if (t[b].team && t[a].d === 'League') continue;
           add(t[a].d + t[a].v + '|' + t[b].d + t[b].v, [t[a], t[b]], i);
         }
@@ -247,9 +266,16 @@
       kept.push(g);
     }
     return kept.map(g => {
-      const hot = g.rec.z > 0, order = g.parts.slice().sort((a, b) => (b.team || 0) - (a.team || 0) || (a.d === 'Side' || a.d === 'Venue' ? -1 : 0) - (b.d === 'Side' || b.d === 'Venue' ? -1 : 0));
-      return { key: g.key, hot, rec: g.rec, strength: strength(g.rec.z, g.rec.d), dims: g.parts.map(x => x.d), ids: g.idx.map(i => rows[i].p.id), title: `You're ${recText(g.rec)} ${order.map(x => x.s).join(' ')}`, expected: g.rec.exp };
+      const hot = g.rec.z > 0, order = g.parts.slice().sort((a, b) => (b.team || 0) - (a.team || 0) || (b.lead || 0) - (a.lead || 0));
+      return { key: g.key, hot, rec: g.rec, strength: strength(g.rec.z, g.rec.d), dims: g.parts.map(x => x.d), ids: g.idx.map(i => rows[i].p.id), title: `You're ${recText(g.rec)} ${phrase(order)}`, expected: g.rec.exp };
     });
+  }
+
+  /* "on unders" + "on totals in Dolphins games" reads as "on unders in Dolphins games". */
+  function phrase(list) {
+    const t = list.find(x => x.tot), ou = list.find(x => x.d === 'Over/under');
+    if (t && ou) return ou.s + t.s.replace('on totals', '') + list.filter(x => x !== t && x !== ou).map(x => ' ' + x.s).join('');
+    return list.map(x => x.s).join(' ');
   }
 
   /* One-off observations that compare two things rather than slicing one. */
@@ -261,6 +287,8 @@
         out.push({ w: 3 + t.rec.d / 10, title: `You read ${teamThe(t.lg, t.nm)} better when you ${on ? 'back them' : 'pick against them'}`, body: `${recText(t.recOn)} backing them, ${recText(t.recVs)} going against them.` });
       }
     }
+    const ou = record(done.filter(isTotal)), sp = record(done.filter(p => !isTotal(p)));
+    if (ou.d >= 8 && sp.d >= 8 && Math.abs(ou.pct - sp.pct) >= 0.08) out.push({ w: 3.2, title: ou.pct > sp.pct ? 'You read totals better than spreads' : 'You read spreads better than totals', body: `${recText(ou)} on totals, ${recText(sp)} on spreads.` });
     const lv = [1, 2, 3].map(c => record(done.filter(p => p.conf === c)));
     if (lv[0].d >= 8 && lv[2].d >= 5) {
       const good = lv[2].pct > lv[0].pct;
@@ -268,17 +296,17 @@
     }
     const clv = done.filter(p => p.closeLine != null);
     if (clv.length >= 8) {
-      const a = clv.reduce((s, p) => s + (p.line - p.closeLine), 0) / clv.length;
-      if (Math.abs(a) >= 0.1) out.push({ w: 2.5, title: a > 0 ? 'You are getting better numbers than the close' : 'The line tends to move away from your picks', body: `On average your spread was ${f1(Math.abs(a))} points ${a > 0 ? 'better' : 'worse'} than the final line over ${clv.length} picks.` });
+      const a = clv.reduce((s, p) => s + edge(p, p.closeLine), 0) / clv.length;
+      if (Math.abs(a) >= 0.1) out.push({ w: 2.5, title: a > 0 ? 'You are getting better numbers than the close' : 'The line tends to move away from your picks', body: `On average your number was ${f1(Math.abs(a))} points ${a > 0 ? 'better' : 'worse'} than the final line over ${clv.length} picks.` });
     }
     const close = done.filter(p => decided(p) && Math.abs(margin(p.side, p.line, p.hs, p.as)) <= 1 && LEAGUES[p.lg].kind === 'big');
-    if (close.length >= 5) { const r = record(close); out.push({ w: 1.5, title: `You're ${recText(r)} in games decided by a point or less against the spread`, body: r.pct > 0.6 ? 'Luck has been on your side. Expect that to even out.' : r.pct < 0.4 ? 'The bounces have gone against you. Expect that to even out.' : 'About what a coin flip would give you.' }); }
+    if (close.length >= 5) { const r = record(close); out.push({ w: 1.5, title: `You're ${recText(r)} in games decided by a point or less either way`, body: r.pct > 0.6 ? 'Luck has been on your side. Expect that to even out.' : r.pct < 0.4 ? 'The bounces have gone against you. Expect that to even out.' : 'About what a coin flip would give you.' }); }
     const by = {};
-    for (const p of done) if (decided(p)) (by[p.lg] = by[p.lg] || []).push(margin(p.side, p.line, p.hs, p.as));
+    for (const p of done) if (decided(p) && !isTotal(p)) (by[p.lg] = by[p.lg] || []).push(margin(p.side, p.line, p.hs, p.as));
     for (const lg in by) if (by[lg].length >= 10 && LEAGUES[lg].kind === 'big') {
-      const a = by[lg].reduce((x, y) => x + y, 0) / by[lg].length, r = record(done.filter(p => p.lg === lg));
-      if (a > 1 && r.pct < 0.5) out.push({ w: 2, title: `Your ${LEAGUES[lg].name} picks are better than their record`, body: `You're ${recText(r)}, but your side beats the spread by ${f1(a)} points on average.` });
-      if (a < -1 && r.pct > 0.5) out.push({ w: 2, title: `Your ${LEAGUES[lg].name} record is flattering you`, body: `You're ${recText(r)}, but your side misses the spread by ${f1(-a)} points on average.` });
+      const a = by[lg].reduce((x, y) => x + y, 0) / by[lg].length, r = record(done.filter(p => p.lg === lg && !isTotal(p)));
+      if (a > 1 && r.pct < 0.5) out.push({ w: 2, title: `Your ${LEAGUES[lg].name} spread picks are better than their record`, body: `You're ${recText(r)}, but your side beats the spread by ${f1(a)} points on average.` });
+      if (a < -1 && r.pct > 0.5) out.push({ w: 2, title: `Your ${LEAGUES[lg].name} spread record is flattering you`, body: `You're ${recText(r)}, but your side misses the spread by ${f1(-a)} points on average.` });
     }
     return out.sort((a, b) => b.w - a.w);
   }
@@ -286,7 +314,7 @@
   /* ---------- achievements ---------- */
   function facts(state, r) {
     const all = state.picks, done = all.filter(settled).sort(byTime), rec = record(done);
-    const m = p => margin(p.side, p.line, p.hs, p.as), wins = done.filter(p => p.res === 'W');
+    const m = p => margin(p.side, p.line, p.hs, p.as), wins = done.filter(p => p.res === 'W'), sw = wins.filter(p => !isTotal(p));
     const by = {}; wins.forEach(p => { (by[slate(p.date)] = by[slate(p.date)] || []).push(p); });
     const perDay = {}; done.filter(decided).forEach(p => { (perDay[slate(p.date)] = perDay[slate(p.date)] || []).push(p); });
     const lw = lg => wins.filter(p => p.lg === lg).length;
@@ -295,7 +323,7 @@
       picks: all.filter(p => p.res !== 'V').length, wins: rec.w, rec, streak: r.best, cold: r.worst, level: r.level,
       leagues: new Set(done.map(p => p.lg)).size, dayBest: Math.max(0, ...Object.values(by).map(x => x.length)),
       perfect: Math.max(0, ...Object.values(perDay).filter(x => x.every(p => p.res === 'W')).map(x => x.length)),
-      dogs: wins.filter(p => p.line > 0).length, bigdog: wins.filter(p => p.line >= 14).length, favs: wins.filter(p => p.line < 0).length,
+      dogs: sw.filter(p => p.line > 0).length, bigdog: sw.filter(p => p.line >= 14).length, favs: sw.filter(p => p.line < 0).length, overs: wins.filter(p => p.side === 'over').length, unders: wins.filter(p => p.side === 'under').length,
       locks: wins.filter(p => p.conf === 3).length, plus: wins.filter(p => p.odds >= 150).length,
       hook: wins.filter(p => m(p) === 0.5).length, beat: done.filter(p => m(p) === -0.5).length, blow: wins.filter(p => m(p) >= 20).length, push: rec.p,
       combos: r.comboWins, combo: r.bestCombo, lg: lw, team: Math.max(0, ...T.map(t => t.recOn.w)), fade: Math.max(0, ...T.map(t => t.recVs.w)),
@@ -305,46 +333,48 @@
   }
   const A = (id, name, how, val, goal, coins) => ({ id, name, how, val, goal, coins });
   const ACHIEVEMENTS = [
-    A('first', 'First bite', 'Make your first pick', f => f.picks, 1, 25),
-    A('p25', 'Sweet tooth', 'Make 25 picks', f => f.picks, 25, 50),
-    A('p100', 'Sugar rush', 'Make 100 picks', f => f.picks, 100, 150),
-    A('p500', 'Candy factory', 'Make 500 picks', f => f.picks, 500, 500),
-    A('w10', 'Ten sweet ones', 'Win 10 picks', f => f.wins, 10, 50),
-    A('w50', 'Full jar', 'Win 50 picks', f => f.wins, 50, 150),
-    A('w250', 'Warehouse', 'Win 250 picks', f => f.wins, 250, 500),
+    A('first', 'First pick', 'Make your first pick', f => f.picks, 1, 25),
+    A('p25', 'Regular', 'Make 25 picks', f => f.picks, 25, 50),
+    A('p100', 'Century', 'Make 100 picks', f => f.picks, 100, 150),
+    A('p500', 'Iron volume', 'Make 500 picks', f => f.picks, 500, 500),
+    A('w10', 'Double digits', 'Win 10 picks', f => f.wins, 10, 50),
+    A('w50', 'Fifty wins', 'Win 50 picks', f => f.wins, 50, 150),
+    A('w250', 'Quarter thousand', 'Win 250 picks', f => f.wins, 250, 500),
     A('s3', 'Warming up', 'Win 3 in a row', f => f.streak, 3, 25),
-    A('s5', 'Red hot cinnamon', 'Win 5 in a row', f => f.streak, 5, 75),
-    A('s8', 'Jawbreaker', 'Win 8 in a row', f => f.streak, 8, 200),
-    A('s12', 'Everlasting', 'Win 12 in a row', f => f.streak, 12, 500),
-    A('perfect3', 'Perfect box', 'Win every pick on a day with 3 or more', f => (f.perfect >= 3 ? 1 : 0), 1, 75),
-    A('perfect5', 'Chef\'s kiss', 'Win every pick on a day with 5 or more', f => (f.perfect >= 5 ? 1 : 0), 1, 250),
-    A('day6', 'Bake sale', 'Win 6 picks in one day', f => f.dayBest, 6, 150),
-    A('dog10', 'Dog treats', 'Win 10 underdog picks', f => f.dogs, 10, 75),
+    A('s5', 'Hot hand', 'Win 5 in a row', f => f.streak, 5, 75),
+    A('s8', 'On a tear', 'Win 8 in a row', f => f.streak, 8, 200),
+    A('s12', 'Untouchable', 'Win 12 in a row', f => f.streak, 12, 500),
+    A('perfect3', 'Clean sheet', 'Win every pick on a day with 3 or more', f => (f.perfect >= 3 ? 1 : 0), 1, 75),
+    A('perfect5', 'Perfect day', 'Win every pick on a day with 5 or more', f => (f.perfect >= 5 ? 1 : 0), 1, 250),
+    A('day6', 'Big day', 'Win 6 picks in one day', f => f.dayBest, 6, 150),
+    A('dog10', 'Dog day', 'Win 10 underdog picks', f => f.dogs, 10, 75),
     A('dog50', 'Leader of the pack', 'Win 50 underdog picks', f => f.dogs, 50, 300),
     A('bigdog', 'Giant slayer', 'Win with an underdog of 14 or more', f => f.bigdog, 1, 100),
-    A('fav25', 'Chalk eater', 'Win 25 favorite picks', f => f.favs, 25, 100),
+    A('fav25', 'Chalk player', 'Win 25 favorite picks', f => f.favs, 25, 100),
     A('plus', 'Long shot', 'Win a pick at +150 or longer', f => f.plus, 1, 75),
+    A('over10', 'Shootout', 'Win 10 overs', f => f.overs, 10, 75),
+    A('under10', 'Lockdown', 'Win 10 unders', f => f.unders, 10, 75),
     A('lock5', 'Locksmith', 'Win 5 Locks', f => f.locks, 5, 100),
     A('lock25', 'Vault', 'Win 25 Locks', f => f.locks, 25, 400),
     A('hook', 'By the hook', 'Win by exactly half a point', f => f.hook, 1, 50),
-    A('beat', 'Bitter pill', 'Lose by exactly half a point', f => f.beat, 1, 50),
-    A('blow', 'Sugar high', 'Cover by 20 or more', f => f.blow, 1, 50),
-    A('push', 'Melted', 'Push a pick', f => f.push, 1, 25),
-    A('combo1', 'Mixed bag', 'Hit a combo', f => f.combos, 1, 75),
-    A('combo4', 'Variety pack', 'Hit a combo with 4 or more legs', f => (f.combo >= 4 ? 1 : 0), 1, 300),
-    A('six', 'All six flavors', 'Settle a pick in all six leagues', f => f.leagues, 6, 200),
-    A('six10', 'Master of flavors', 'Win 10 picks in every league', f => f.lgAll, 10, 600),
-    A('nfl', 'Sunday candy', 'Win 25 NFL picks', f => f.lg('nfl'), 25, 150),
-    A('cfb', 'Campus sweets', 'Win 25 CFB picks', f => f.lg('cfb'), 25, 150),
-    A('nba', 'Nothing but nougat', 'Win 25 NBA picks', f => f.lg('nba'), 25, 150),
-    A('cbb', 'Bracket brittle', 'Win 25 CBB picks', f => f.lg('cbb'), 25, 150),
-    A('nhl', 'Ice pop', 'Win 25 NHL picks', f => f.lg('nhl'), 25, 150),
-    A('mlb', 'Bubble gum', 'Win 25 MLB picks', f => f.lg('mlb'), 25, 150),
-    A('team5', 'Favorite flavor', 'Win 5 picks backing one team', f => f.team, 5, 100),
-    A('fade5', 'Sour grapes', 'Win 5 picks against one team', f => f.fade, 5, 100),
-    A('quest20', 'Errand runner', 'Finish 20 quests', f => f.claims, 20, 200),
+    A('beat', 'Half a point short', 'Lose by exactly half a point', f => f.beat, 1, 50),
+    A('blow', 'Never in doubt', 'Win by 20 or more points against the number', f => f.blow, 1, 50),
+    A('push', 'Dead even', 'Push a pick', f => f.push, 1, 25),
+    A('combo1', 'Linked up', 'Hit a combo', f => f.combos, 1, 75),
+    A('combo4', 'Four for four', 'Hit a combo with 4 or more legs', f => (f.combo >= 4 ? 1 : 0), 1, 300),
+    A('six', 'All six leagues', 'Settle a pick in all six leagues', f => f.leagues, 6, 200),
+    A('six10', 'Six-league master', 'Win 10 picks in every league', f => f.lgAll, 10, 600),
+    A('nfl', 'NFL regular', 'Win 25 NFL picks', f => f.lg('nfl'), 25, 150),
+    A('cfb', 'CFB regular', 'Win 25 CFB picks', f => f.lg('cfb'), 25, 150),
+    A('nba', 'NBA regular', 'Win 25 NBA picks', f => f.lg('nba'), 25, 150),
+    A('cbb', 'CBB regular', 'Win 25 CBB picks', f => f.lg('cbb'), 25, 150),
+    A('nhl', 'NHL regular', 'Win 25 NHL picks', f => f.lg('nhl'), 25, 150),
+    A('mlb', 'MLB regular', 'Win 25 MLB picks', f => f.lg('mlb'), 25, 150),
+    A('team5', 'Home cooking', 'Win 5 picks backing one team', f => f.team, 5, 100),
+    A('fade5', 'Good riddance', 'Win 5 picks against one team', f => f.fade, 5, 100),
+    A('quest20', 'On task', 'Finish 20 quests', f => f.claims, 20, 200),
     A('house', 'Beat the field', 'Lead every rival after 50 picks', f => f.beatHouse, 1, 300),
-    A('sharp', 'Sharp tooth', 'Cover 55% over 100 or more picks', f => (f.sharp >= 0.55 ? 1 : 0), 1, 750),
+    A('sharp', 'Sharp', 'Win 55% over 100 or more picks', f => (f.sharp >= 0.55 ? 1 : 0), 1, 750),
   ];
   function achievements(state, r) {
     const f = facts(state, r);
@@ -355,9 +385,10 @@
   const DAILY = [
     { id: 'three', name: 'Make 3 picks', goal: 3, val: d => d.length },
     { id: 'five', name: 'Make 5 picks', goal: 5, val: d => d.length },
-    { id: 'dog', name: 'Back 2 underdogs', goal: 2, val: d => d.filter(p => p.line > 0).length },
-    { id: 'fav', name: 'Back 2 favorites', goal: 2, val: d => d.filter(p => p.line < 0).length },
+    { id: 'dog', name: 'Back 2 underdogs', goal: 2, val: d => d.filter(p => !isTotal(p) && p.line > 0).length },
+    { id: 'fav', name: 'Back 2 favorites', goal: 2, val: d => d.filter(p => !isTotal(p) && p.line < 0).length },
     { id: 'road', name: 'Back 2 road teams', goal: 2, val: d => d.filter(p => p.side === 'away').length },
+    { id: 'tot', name: 'Pick 2 totals', goal: 2, val: d => d.filter(isTotal).length },
     { id: 'lgs', name: 'Pick in 2 different leagues', goal: 2, val: d => new Set(d.map(p => p.lg)).size },
     { id: 'lock', name: 'Name a Lock', goal: 1, val: d => d.filter(p => p.conf === 3).length },
     { id: 'strong', name: 'Make 2 Strong picks', goal: 2, val: d => d.filter(p => p.conf === 2).length },
@@ -366,7 +397,7 @@
     { id: 'w8', name: 'Win 8 picks', goal: 8, val: (d, w) => w.length },
     { id: 'w20', name: 'Make 20 picks', goal: 20, val: d => d.length },
     { id: 'w3l', name: 'Win in 3 different leagues', goal: 3, val: (d, w) => new Set(w.map(p => p.lg)).size },
-    { id: 'wdog', name: 'Win 4 underdog picks', goal: 4, val: (d, w) => w.filter(p => p.line > 0).length },
+    { id: 'wdog', name: 'Win 4 underdog picks', goal: 4, val: (d, w) => w.filter(p => !isTotal(p) && p.line > 0).length },
     { id: 'wlock', name: 'Win 2 Locks', goal: 2, val: (d, w) => w.filter(p => p.conf === 3).length },
   ];
   const choose = (arr, n, seed) => arr.map(x => [hash(seed + x.id), x]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
@@ -392,5 +423,5 @@
     return rec.z >= 0 ? (1 - erf) / 2 : 1 - (1 - erf) / 2;
   }
 
-  return { LEAGUES, CONF, RANKS, RIVALS, ACHIEVEMENTS, profit, implied, toAmerican, fair, margin, grade, settled, decided, byTime, units, record, recText, levelFor, levelCost, rankIndex, streakBoost, comboDec, comboState, replay, rivals, flip, favSide, splits, teams, insights, reads, achievements, facts, quests, localDay, weekOf, slate, luck, hash, other, teamThe };
+  return { isTotal, gameOf, edge, LEAGUES, CONF, RANKS, RIVALS, ACHIEVEMENTS, profit, implied, toAmerican, fair, margin, grade, settled, decided, byTime, units, record, recText, levelFor, levelCost, rankIndex, streakBoost, comboDec, comboState, replay, rivals, flip, favSide, splits, teams, insights, reads, achievements, facts, quests, localDay, weekOf, slate, luck, hash, other, teamThe };
 });

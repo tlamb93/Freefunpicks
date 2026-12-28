@@ -22,7 +22,17 @@ const Data = (() => {
         [ho, ao] = hl < 0 ? [f, d] : [d, f]; est = true;
       }
     }
-    return { hl, ho, ao, open: num(open('home').line), est, book: (o.provider && o.provider.name) || '', tot: num(o.overUnder) };
+    return { hl, ho, ao, open: num(open('home').line), est, book: (o.provider && o.provider.name) || '' };
+  }
+
+  function total(o, lg) {
+    if (!o) return null;
+    const T = o.total || {}, at = (k, w) => (T[k] || {})[w] || {}, pts = v => num(String(v == null ? '' : v).replace(/^[ou]/i, ''));
+    let line = pts(at('over', 'close').line), oo = num(at('over', 'close').odds), uo = num(at('under', 'close').odds);
+    if (line == null) line = num(o.overUnder);
+    if (!line || line < 0) return null;
+    if (!validOdds(oo) || !validOdds(uo)) oo = uo = -110;
+    return { line, oo, uo, open: pts(at('over', 'open').line) };
   }
 
   function team(c, lg) {
@@ -38,7 +48,7 @@ const Data = (() => {
     const st = (c.status || e.status).type, off = /POSTPONED|CANCELED|CANCELLED|FORFEIT|SUSPENDED|ABANDONED/.test(st.name);
     return { id: String(e.id), lg, date: e.date, state: off ? 'off' : st.state, done: !!st.completed && !off, gone: /CANCEL|FORFEIT|ABANDON/.test(st.name), detail: st.shortDetail || '', tbd: c.timeValid === false,
       home: team(h, lg), away: team(a, lg), hs: num(h.score), as: num(a.score), neutral: !!c.neutralSite, note: (c.notes && c.notes[0] && c.notes[0].headline) || '', tv: (c.broadcasts && c.broadcasts[0] && c.broadcasts[0].names && c.broadcasts[0].names[0]) || '',
-      line: spread((c.odds || []).find(Boolean), lg) };
+      line: spread((c.odds || []).find(Boolean), lg), total: total((c.odds || []).find(Boolean), lg) };
   }
 
   async function board(lg, day) {
@@ -59,8 +69,8 @@ const Data = (() => {
     if (!r.ok) return null;
     const d = await r.json(), c = d.header && d.header.competitions && d.header.competitions[0]; if (!c) return null;
     const g = game({ id, date: c.date, competitions: [c] }, lg), o = (d.pickcenter || [])[0];
-    return g && { ...g, close: o ? num(o.spread) : null };
+    return g && { ...g, close: o ? num(o.spread) : null, closeTotal: o ? num(o.overUnder) : null };
   }
-  return { board, summary, game, spread };
+  return { board, summary, game, spread, total };
 })();
 if (typeof module === 'object') module.exports = Data;

@@ -2,7 +2,7 @@
 
 Live at https://tlamb93.github.io/Freefunpicks/
 
-A pick'em game against the spread for the NFL, college football, NBA, college basketball, NHL and MLB. Points, levels, ranks and candy-themed unlocks. No money.
+A pick'em game against the spread and the over/under for the NFL, college football, NBA, college basketball, NHL and MLB. Points, levels, ranks and unlockable themes. No money.
 
 - Plain HTML, CSS and JavaScript. No build step, no server, no accounts.
 - Lines and scores load in the browser from ESPN's public scoreboard feed.
@@ -13,7 +13,7 @@ A pick'em game against the spread for the NFL, college football, NBA, college ba
 | --- | --- |
 | `js/engine.js` | Grading, points, ranks, quests, stats and the insight finder. No DOM, so it runs in Node. |
 | `js/data.js` | Reads games, spreads and scores |
-| `js/art.js` | Themes, characters, frames, titles, effects and ticket styles |
+| `js/art.js` | Themes, emblems, frames, titles, effects and card styles |
 | `js/app.js` | The screens |
 | `js/sample.js` | A made-up season for exploring the stats |
 
