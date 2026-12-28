@@ -5,7 +5,7 @@
   const sgn = n => (n > 0 ? '+' + n : String(n)), lineText = n => (n === 0 ? 'PK' : sgn(n)), un = n => (n > 0.004 ? '+' : n < -0.004 ? '−' : '') + Math.abs(n).toFixed(1);
   const pct = r => (r.pct == null ? '–' : Math.round(r.pct * 100) + '%'), plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   const nice = n => Math.round(n).toLocaleString('en-US');
-  const blank = () => ({ v: 1, name: '', picks: [], combos: [], claims: {}, owned: [], equip: {}, seen: {}, lineups: {}, cards: Cards.blank() });
+  const blank = () => ({ v: 1, name: '', picks: [], combos: [], claims: {}, owned: [], equip: {}, seen: {}, lineups: {}, board: { compact: false, shut: [] }, cards: Cards.blank() });
 
   /* ---------- saved data ---------- */
   let store, saveOk = true;
@@ -29,6 +29,7 @@
       k.spent = Math.max(0, +c.spent || 0); k.earned = Math.max(0, +c.earned || 0); k.opened = obj(c.opened); k.rated = obj(c.rated); k.starters = Object.fromEntries(Object.entries(obj(c.starters)).filter(x => +x[1] > 0).map(x => [x[0], +x[1]])); k.played = obj(c.played); k.days = obj(c.days);
       k.log = (Array.isArray(c.log) ? c.log : []).filter(x => x && isFinite(x.fp) && isFinite(x.avg) && isFinite(x.coins) && /^\d{4}-\d\d-\d\d$/.test(x.day)).map(x => ({ ...x, fp: +x.fp, avg: +x.avg, coins: +x.coins, lg: E.LEAGUES[x.lg] ? x.lg : (Object.values(k.own).find(y => y.nm === x.nm) || {}).lg }));
     }
+    if (o.board && typeof o.board === 'object') b.board = { compact: !!o.board.compact, shut: (Array.isArray(o.board.shut) ? o.board.shut : []).map(String).slice(0, 10) };
     if (o.backup && o.backup.at) b.backup = { at: o.backup.at, n: +o.backup.n || 0 };
     return b;
   }
@@ -160,7 +161,7 @@
     };
     const tp = T ? [T.line, T.oo, T.uo] : on.t ? [on.t.line, on.t.side === 'over' ? on.t.odds : on.t.oppOdds, on.t.side === 'under' ? on.t.odds : on.t.oppOdds] : [null];
     const mine = [on.s, on.t].filter(Boolean).map(p => open && canEdit(p) ? `<button class="mine" data-a="edit" data-id="${esc(p.id)}"><span>${esc(say(p, 1))}</span><b>${E.CONF[p.conf].name} ›</b></button>` : `<div class="mine st"><span>${esc(say(p, 1))}</span><b>${verdict(p, g)}</b></div>`).join('');
-    return `<article class="g ${mine ? 'on' : ''}"><div class="gh"><span class="${g.state === 'in' ? 'live' : ''}">${esc(status)}</span><span>${esc(tag ? E.LEAGUES[g.lg].name : L && L.est && open ? 'Est. price' : open ? g.tv : '')}</span></div><p class="mu" title="${esc(matchup(g))}">${esc(matchup(g))}</p>${row('away')}${row('home')}${started ? '' : `<div class="ou">${o('over', tp[0], tp[1], on.t, 'Over')}${o('under', tp[0], tp[2], on.t, 'Under')}</div>`}${mine}</article>`;
+    return `<article class="g ${mine ? 'on' : ''} ${g.state === 'in' ? 'gl' : ''}"><div class="gh"><span class="${g.state === 'in' ? 'now' : ''}">${g.state === 'in' ? '<i class="lv">Live</i>' : ''}${esc(status)}</span><span>${esc(tag ? E.LEAGUES[g.lg].name : L && L.est && open ? 'Est. price' : open ? g.tv : '')}</span></div><p class="mu" title="${esc(matchup(g))}">${esc(matchup(g))}</p>${row('away')}${row('home')}${started ? '' : `<div class="ou">${o('over', tp[0], tp[1], on.t, 'Over')}${o('under', tp[0], tp[2], on.t, 'Under')}</div>`}${mine}</article>`;
   }
   /* Short state of a pick against a live or final score. */
   function verdict(p, g) {
@@ -216,7 +217,7 @@
   }
 
   /* ---------- Picks ---------- */
-  const board = Board.ui({ E, esc, badge, time, lineText: l => lineText(l), sgn: x => sgn(x), say, verdict, canEdit, findGame, TODAY, NOW, winXp, state: () => S, perPick: () => D.r.perPick });
+  const board = Board.ui({ E, esc, badge, time, lineText: l => lineText(l), sgn: x => sgn(x), say, verdict, canEdit, findGame, TODAY, NOW, winXp, state: () => S, prefs: () => store.board, perPick: () => D.r.perPick });
   const seg = (a, cur, list) => `<div class="seg" role="group">${list.map(x => `<button class="chip" data-a="${a}" data-v="${esc(x[0])}" aria-pressed="${x[0] === cur}">${esc(x[1])}</button>`).join('')}</div>`;
   function viewPicks() {
     const open = S.picks.filter(p => !p.res).sort(E.byTime), done = S.picks.filter(p => p.res).sort(E.byTime).reverse();
@@ -402,6 +403,9 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     edit(d) { editSheet(d.id); },
     conf(d) { const p = D.byId[d.id], c = +d.c; if (p && canEdit(p) && usedConf(c, E.slate(p.date), p.id) < E.CONF[c].max) { p.conf = c; close(); commit(); } },
     drop(d) { const p = D.byId[d.id]; if (p && canEdit(p)) { S.picks = S.picks.filter(x => x !== p); unCombo(d.id); close(); commit(); } },
+    /* How the scoreboard is shown: saved with everything else. */
+    bsize(d) { store.board.compact = !!d.v; save(); draw(); },
+    bshut(d) { const b = store.board; b.shut = b.shut.includes(d.v) ? b.shut.filter(x => x !== d.v) : b.shut.concat(d.v); save(); draw(); const el = document.getElementById('sh-' + d.v); if (el) el.focus({ preventScroll: true }); },
     pt(d) { ui.picks = d.v; ui.combo = null; ui.more = 0; draw(); }, more() { ui.more = (ui.more || 40) + 60; draw(); },
     combo() { ui.combo = []; draw(); }, nocombo() { ui.combo = null; draw(); },
     leg(d) { const i = ui.combo.indexOf(d.id); if (i >= 0) ui.combo.splice(i, 1); else if (ui.combo.length < 6) ui.combo.push(d.id); else toast('Six legs is the most'); draw(); },

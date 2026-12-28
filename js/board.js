@@ -30,7 +30,7 @@ const Board = (() => {
   }
 
   const ui = kit => {
-    const { E, esc, badge, time, lineText, sgn, say, verdict, canEdit, findGame, TODAY, NOW, winXp, state, perPick } = kit, was = {};
+    const { E, esc, badge, time, lineText, sgn, say, verdict, canEdit, findGame, TODAY, NOW, winXp, state, prefs, perPick } = kit, was = {};
     const day = iso => { const d = new Date(iso), n = Math.round((new Date(E.slate(iso) + 'T12:00:00Z') - new Date(TODAY() + 'T12:00:00Z')) / 864e5); return n === 0 ? '' : n > 0 && n < 7 ? d.toLocaleDateString([], { weekday: 'short' }) + ' ' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' '; };
     /* How a pick stands: up, dn or ev once there is a score. A live total stays even until it is decided,
        because every over starts out behind and every under starts out ahead. */
@@ -39,8 +39,8 @@ const Board = (() => {
       if (!x.g || x.at === 1 || x.g.hs == null) return '';
       const m = E.margin(p.side, p.line, x.g.hs, x.g.as); if (E.isTotal(p) && !x.over) return p.side === 'over' ? (m > 0 ? 'up' : 'ev') : m < 0 ? 'dn' : 'ev'; return m > 0 ? 'up' : m < 0 ? 'dn' : 'ev';
     }
-    function game(x) {
-      const { p, g } = x, tot = x.picks.find(E.isTotal), sp = x.picks.find(q => !E.isTotal(q)), ln = p.ln || {}, L = E.LEAGUES[x.lg];
+    function game(x, small) {
+      const { p, g } = x, tot = x.picks.find(E.isTotal), sp = x.picks.find(q => !E.isTotal(q)), ln = p.ln || {}, L = E.LEAGUES[x.lg]; x.picks.sort((a, b) => E.isTotal(a) - E.isTotal(b));
       const live = x.at === 0, started = live || x.over, hs = p.res ? p.hs : g && g.hs, as = p.res ? p.as : g && g.as, off = x.picks.every(q => q.res === 'V');
       const odd = (pick, side, line, odds) => {
         const mine = pick && pick.side === side; if (pick) { line = E.isTotal(pick) || mine ? pick.line : -pick.line || 0; odds = mine ? pick.odds : pick.oppOdds; }
@@ -54,16 +54,22 @@ const Board = (() => {
       };
       const status = off ? 'Called off' : x.over ? (g && g.done && g.detail) || 'Final' : live ? g.detail : g && g.state === 'off' ? g.detail || 'Postponed' : new Date(x.date) <= NOW() ? 'Starting' : day(x.date) + (g && g.tbd ? 'Time TBD' : time(x.date));
       const foot = q => { const r = perPick()[q.id]; return `<p><span>${esc(say(q, 1))}</span><i>${E.CONF[q.conf].name}</i><b class="${stands(q, x)}">${q.res || started ? verdict(q, g).replace(/<[^>]+>/g, '') : ''}${q.res ? (r && r.xp ? ` +${r.xp}` : '') : started ? '' : `+${winXp(q.odds, q.conf)}`}</b></p>`; };
-      return `<article class="bg ${live ? 'on' : x.over ? 'fin' : ''}"><div class="bh"><span class="${live ? 'live' : ''}">${esc(status)}</span><span>${esc([L.soccer ? L.name : '', !started && g ? g.tv : ''].filter(Boolean).join(', '))}</span></div>${row('away')}${row('home')}<div class="bf">${x.picks.sort((a, b) => E.isTotal(a) - E.isTotal(b)).map(foot).join('')}</div></article>`;
+      if (small) {
+        const t = s => { const h = s === 'home', a = h ? hs : as, b = h ? as : hs; return `<p class="${started && a < b ? 'lo' : ''}">${badge(p[s])}<span>${esc(p[s].ab)}</span><b>${started && !off && a != null ? a : ''}</b></p>`; };
+        const chip = q => { const c = stands(q, x), end = q.res || (live && g.hs != null) ? verdict(q, g).replace(/<[^>]+>/g, '') : E.CONF[q.conf].name, body = `<span>${esc(say(q, 1))}</span><small>${end}</small>`; return canEdit(q) ? `<button class="ck" data-a="edit" data-id="${esc(q.id)}" aria-label="Your pick, ${esc(say(q))}. Change it">${body}</button>` : `<span class="ck ${c}">${body}</span>`; };
+        return `<article class="bg sm ${live ? 'on' : x.over ? 'fin' : ''}"><div class="st">${live ? '<i class="lv">Live</i>' : ''}<span>${esc(status)}</span>${L.soccer ? `<span>${L.name}</span>` : ''}</div><div class="tt">${t('away')}${t('home')}</div><div class="cks">${x.picks.map(chip).join('')}</div></article>`;
+      }
+      return `<article class="bg ${live ? 'on' : x.over ? 'fin' : ''}"><div class="bh"><span class="${live ? 'now' : ''}">${live ? '<i class="lv">Live</i>' : ''}${esc(status)}</span><span>${esc([L.soccer ? L.name : '', !started && g ? g.tv : ''].filter(Boolean).join(', '))}</span></div>${row('away')}${row('home')}<div class="bf">${x.picks.map(foot).join('')}</div></article>`;
     }
     function view() {
       const all = games(state().picks, findGame, E.gameOf, d => E.slate(d) === TODAY(), NOW()); if (!all.length) return '';
-      const flat = all.flatMap(x => x.picks.map(p => [p, x])), n = (at, s) => flat.filter(([p, x]) => (at === 0 ? x.at === 0 && !p.res : !!p.res) && stands(p, x) === s).length;
+      const small = !!prefs().compact, shut = prefs().shut || [], flat = all.flatMap(x => x.picks.map(p => [p, x])), n = (at, s) => flat.filter(([p, x]) => (at === 0 ? x.at === 0 && !p.res : !!p.res) && stands(p, x) === s).length;
       const top = [[all.filter(x => x.at === 0).length, 'Live games'], [n(0, 'up'), 'Winning now', 'up'], [n(0, 'dn'), 'Losing now', 'dn'], [`${n(2, 'up')}-${n(2, 'dn')}`, 'Finished']];
-      return `<div class="sb"><div class="bt">${top.map(t => `<div><b class="${t[0] ? t[2] || '' : ''}">${t[0]}</b><span>${t[1]}</span></div>`).join('')}</div><div class="bs">${SPORTS.map(([name, lgs]) => {
+      return `<div class="sb"><div class="bt">${top.map(t => `<div><b class="${t[0] ? t[2] || '' : ''}">${t[0]}</b><span>${t[1]}</span></div>`).join('')}</div><div class="bv" role="group" aria-label="Scoreboard size"><button data-a="bsize" data-v="" aria-pressed="${!small}">Full</button><button data-a="bsize" data-v="1" aria-pressed="${small}">Compact</button></div><div class="bs">${SPORTS.map(([name, lgs]) => {
         const l = all.filter(x => lgs.includes(x.lg)).sort(order); if (!l.length) return '';
         const c = [0, 1, 2].map(i => l.filter(x => x.at === i).length);
-        return `<section><header><h2>${name}</h2><span>${[c[0] && c[0] + ' live', c[1] && c[1] + ' to come', c[2] && c[2] + ' final'].filter(Boolean).join(', ')}</span></header><div class="bc" aria-hidden="true"><span></span><span>Spread</span><span>Total</span><span>Score</span></div>${l.map(game).join('')}</section>`;
+        const open = !shut.includes(name);
+        return `<section class="${open ? '' : 'shut'}"><h2><button class="sh" id="sh-${name}" data-a="bshut" data-v="${name}" aria-expanded="${open}"><b>${name}</b>${c[0] ? `<i class="lv">${c[0]} live</i>` : ''}<span>${[c[1] && c[1] + ' to come', c[2] && c[2] + ' final'].filter(Boolean).join(', ')}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>${!open ? '' : (small ? '' : '<div class="bc" aria-hidden="true"><span></span><span>Spread</span><span>Total</span><span>Score</span></div>') + l.map(x => game(x, small)).join('')}</section>`;
       }).join('')}</div></div>`;
     }
     return { view, count: () => games(state().picks, findGame, E.gameOf, d => E.slate(d) === TODAY(), NOW()).length };
