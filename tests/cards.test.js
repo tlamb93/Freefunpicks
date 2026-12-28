@@ -99,3 +99,9 @@ test('owned cards follow the daily ratings, both ways, and are left alone when t
   assert.equal(C.rerate(own, 'nba', list, p => p.avg, day).length, 0); assert.equal(own['nba:5'].mv, undefined);
   const was = own['nba:60'].ovr; assert.equal(C.rerate(own, 'nba', list.map(p => ({ ...p, gp: 1, avg: 400 - p.avg })), p => p.avg, day), null); assert.equal(C.rerate(own, 'nba', list.slice(0, 40), p => p.avg, day), null); assert.equal(own['nba:60'].ovr, was);
 });
+test('badges: short names, flags, and country codes that mean the same place', () => {
+  const F = require('../js/flags.js');
+  for (const sp of ['nfl', 'nba', 'nhl', 'mlb']) for (const t in require('node:vm').runInNewContext(require('node:fs').readFileSync(__dirname + '/../js/teams.js', 'utf8') + ';Teams')[sp]) { const g = C.group({ lg: sp, tid: t }); if (g) assert.match(C.groupShort({ lg: sp, tid: t }), /^[A-Z]{2,4}$/, g); }
+  assert.equal(C.groupShort({ lg: 'nfl', tid: '2' }), 'AFCE'); assert.equal(C.groupShort({ lg: 'mlb', tid: '10' }), 'ALE'); assert.equal(C.groupShort({ lg: 'cfb', cf: 'Big Ten' }), 'B1G'); assert.equal(C.groupShort({ lg: 'laliga' }), 'LL');
+  assert.equal(F.flag('Spain'), '🇪🇸'); assert.equal(F.flag('CAN'), F.flag('Canada')); assert.equal(F.flag('England'), '🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}'); assert.equal(F.flag('Curaçao'), '🇨🇼'); assert.equal(F.flag('Northern Ireland'), ''); assert.equal(F.flag(''), ''); assert.equal(F.name('CAN'), 'Canada');
+});

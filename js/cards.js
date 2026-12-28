@@ -1,6 +1,6 @@
 /* Cards: ratings, packs, squad chemistry, earnings and trade-ins.
    Pure functions only, so it runs in Node for tests. */
-if (typeof module === 'object') global.Field = require('./field.js');
+if (typeof module === 'object') { global.Field = require('./field.js'); global.Flags = require('./flags.js'); }
 const Cards = (() => {
   'use strict';
   const TIERS = ['bronze', 'silver', 'gold', 'elite', 'icon'], NAMES = { bronze: 'Bronze', silver: 'Silver', gold: 'Gold', elite: 'Elite', icon: 'Icon' };
@@ -79,8 +79,8 @@ const Cards = (() => {
   function add(own, p, at) {
     const k = key(p), c = own[k];
     if (c) { c.n++; return false; }
-    const { id, lg, nm, sh, pos, tid, ab, c: color, logo, img, avg, ovr, tier, cf, col, nat, bio } = p;
-    own[k] = { id, lg, nm, sh, pos, tid, ab, c: color, logo, img, avg, ovr, tier, first: ovr, n: 1, at, coins: 0, ...(cf ? { cf } : {}), ...(bio ? { col, nat, bio } : {}) };
+    const { id, lg, nm, sh, pos, tid, ab, c: color, logo, img, avg, ovr, tier, cf, col, cid, cab, nat, bio } = p;
+    own[k] = { id, lg, nm, sh, pos, tid, ab, c: color, logo, img, avg, ovr, tier, first: ovr, n: 1, at, coins: 0, ...(cf ? { cf } : {}), ...(bio ? { col, cid, cab, nat, bio } : {}) };
     return true;
   }
 
@@ -112,12 +112,15 @@ const Cards = (() => {
   /* Being American is too common to mean much outside hockey and soccer, so there it doesn't link. */
   const country = c => (c.nat === 'USA' && !['nhl', 'soccer'].includes(poolOf(c.lg)) ? '' : c.nat || '');
   const college = c => (c.lg === 'nfl' || c.lg === 'nba' ? c.col || '' : '');
+  /* The division, conference or league, short enough for a badge. */
+  const SHORT = { Atlantic: 'ATL', Central: 'CEN', Southeast: 'SE', Northwest: 'NW', Pacific: 'PAC', Southwest: 'SW', Metropolitan: 'MET', 'Big Ten': 'B1G', 'Big 12': 'B12', 'Pac-12': 'P12', 'Big East': 'BE', 'Notre Dame': 'ND', epl: 'EPL', seriea: 'SA', laliga: 'LL', mls: 'MLS' };
+  const groupShort = c => { const g = group(c); return SHORT[g] || g.replace(/^([AN]F?C?L?) (.).*$/, (m, a, b) => a + b); };
   const LINKS = { team: 20, college: 10, country: 5, group: 5 };
   /* Everything two neighbors share. Teammates always share a division, so that part isn't counted twice. */
   function shared(a, b) {
     if (!a || !b || a.team || b.team) return a && b && mates(a, b) ? ['team'] : [];
     const same = f => !!f(a) && f(a) === f(b);
-    return [mates(a, b) ? 'team' : '', same(college) ? 'college' : '', same(country) ? 'country' : '', !mates(a, b) && same(group) ? 'group' : ''].filter(Boolean);
+    return [mates(a, b) ? 'team' : '', same(college) ? 'college' : '', same(c => Flags.of(country(c)) || country(c)) ? 'country' : '', !mates(a, b) && same(group) ? 'group' : ''].filter(Boolean);
   }
   /* Cards link along the lines between neighboring spots, and one line can carry several links. The team card
      on the sideline links to every one of its players. Up to 100%. */
@@ -172,6 +175,6 @@ const Cards = (() => {
 
   /* A team you read well: 8 or more decided picks in its games, and 62% right. */
   const teamCards = teams => teams.filter(t => t.rec.d >= 8 && t.rec.pct >= 0.62).map(t => ({ id: 't' + t.id, lg: t.lg, nm: t.nm, sh: t.nm, pos: 'Team', tid: String(t.id), ab: t.ab, c: t.c, logo: t.logo, img: false, avg: 0, ovr: Math.min(99, Math.round(84 + t.rec.z * 3.5 + t.rec.d / 10)), tier: 'icon', team: 1, w: t.rec.w, l: t.rec.l }));
-  return { TIERS, NAMES, PACKS, TRADE, HOT_DAYS, HOT_UP, POOLS, poolOf, sync, ripe, rerate, squadsFrom, blank, rating, tierOf, key, rate, roll, draw, add, earnedPacks, waiting, isHot, ovr, group, groupWord, country, college, LINKS, kindsFor, starterCount, startersLeft, drawStarter, chemistry, payout, tradeOk, spare, take, teamCards };
+  return { TIERS, NAMES, PACKS, TRADE, HOT_DAYS, HOT_UP, POOLS, poolOf, sync, ripe, rerate, squadsFrom, blank, rating, tierOf, key, rate, roll, draw, add, earnedPacks, waiting, isHot, ovr, group, groupWord, groupShort, country, college, LINKS, kindsFor, starterCount, startersLeft, drawStarter, chemistry, payout, tradeOk, spare, take, teamCards };
 })();
 if (typeof module === 'object') module.exports = Cards;

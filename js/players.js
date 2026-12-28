@@ -115,7 +115,7 @@ const Players = (() => {
     const out = {};
     for (const g of d.athletes || []) for (const a of g.items || [g]) {
       const col = a.college || {}, land = d.soccer ? a.citizenship : (a.birthPlace || {}).country || a.citizenship;
-      out[a.id] = { col: col.shortName || col.name || '', nat: /^(us|usa|united states)$/i.test(land || '') ? 'USA' : land || '' };
+      out[a.id] = { col: col.shortName || col.name || '', cid: String(col.id || ''), cab: col.abbrev || '', nat: /^(us|usa|united states)$/i.test(land || '') ? 'USA' : land || '' };
     }
     return out;
   }
