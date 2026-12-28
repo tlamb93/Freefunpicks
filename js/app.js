@@ -24,9 +24,9 @@
     }
     if (o.cards && typeof o.cards === 'object') {
       const c = o.cards, obj = x => (x && typeof x === 'object' && !Array.isArray(x) ? x : {}), k = b.cards;
-      for (const [key, x] of Object.entries(obj(c.own))) if (x && E.LEAGUES[x.lg] && Cards.key(x) === key && Cards.TIERS.includes(x.tier) && +x.ovr > 0 && +x.n > 0 && !isNaN(new Date(x.at))) k.own[key] = { ...x, nm: String(x.nm || ''), sh: String(x.sh || x.nm || ''), tid: String(x.tid), avg: +x.avg || 0, ovr: +x.ovr, n: Math.floor(+x.n), coins: +x.coins || 0, logo: /^https:\/\/a\.espncdn\.com\//.test(x.logo || '') ? x.logo : '' };
+      for (const [key, x] of Object.entries(obj(c.own))) if (x && E.LEAGUES[x.lg] && Cards.key(x) === key && Cards.TIERS.includes(x.tier) && +x.ovr > 0 && +x.n > 0 && !isNaN(new Date(x.at))) k.own[key] = { ...x, nm: String(x.nm || ''), sh: String(x.sh || x.nm || ''), tid: String(x.tid), avg: +x.avg || 0, ovr: +x.ovr, n: Math.floor(+x.n), coins: +x.coins || 0, first: +x.first || +x.ovr, mv: x.mv && isFinite(x.mv.d) ? { d: +x.mv.d, day: String(x.mv.day || ''), tier: Cards.TIERS.includes(x.mv.tier) ? x.mv.tier : '' } : undefined, logo: /^https:\/\/a\.espncdn\.com\//.test(x.logo || '') ? x.logo : '' };
       k.squads = Cards.squadsFrom(c, k.own); k.sport = Cards.POOLS[c.sport] ? c.sport : (Object.values(k.own)[0] ? Cards.poolOf(Object.values(k.own)[0].lg) : 'nfl');
-      k.spent = Math.max(0, +c.spent || 0); k.earned = Math.max(0, +c.earned || 0); k.opened = obj(c.opened); k.starters = Object.fromEntries(Object.entries(obj(c.starters)).filter(x => +x[1] > 0).map(x => [x[0], +x[1]])); k.played = obj(c.played); k.days = obj(c.days);
+      k.spent = Math.max(0, +c.spent || 0); k.earned = Math.max(0, +c.earned || 0); k.opened = obj(c.opened); k.rated = obj(c.rated); k.starters = Object.fromEntries(Object.entries(obj(c.starters)).filter(x => +x[1] > 0).map(x => [x[0], +x[1]])); k.played = obj(c.played); k.days = obj(c.days);
       k.log = (Array.isArray(c.log) ? c.log : []).filter(x => x && isFinite(x.fp) && isFinite(x.avg) && isFinite(x.coins) && /^\d{4}-\d\d-\d\d$/.test(x.day)).map(x => ({ ...x, fp: +x.fp, avg: +x.avg, coins: +x.coins, lg: E.LEAGUES[x.lg] ? x.lg : (Object.values(k.own).find(y => y.nm === x.nm) || {}).lg }));
     }
     if (o.backup && o.backup.at) b.backup = { at: o.backup.at, n: +o.backup.n || 0 };

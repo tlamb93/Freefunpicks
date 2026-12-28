@@ -111,7 +111,7 @@ details>summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 .cd.icon{--f:#fff;--i:#101010;border-color:transparent;background:linear-gradient(180deg,color-mix(in srgb,var(--c) 34%,var(--f)) 0,var(--f) 74%) padding-box,conic-gradient(from 40deg,#e9c86a,#e58bb5,#8aa7ff,#7fd8c4,#e9c86a) border-box;border-width:3px}
 .cd.team{--f:#101211;--i:#fff}
 .cd.hot{box-shadow:0 0 0 2px var(--bg),0 0 0 4px #e4572e}
-.cd .ct{position:absolute;left:7px;top:5px;z-index:2;text-align:left;line-height:1}.cd .ct b{display:block;font-size:21px;font-weight:800;letter-spacing:-.04em}.cd .ct i{font-style:normal;font-size:12px;font-weight:650;opacity:.8}
+.cd .ct{position:absolute;left:7px;top:5px;z-index:2;text-align:left;line-height:1}.cd .ct b{display:block;font-size:21px;font-weight:800;letter-spacing:-.04em}.cd .ct u{display:block;width:max-content;text-decoration:none;font-size:11px;line-height:1;font-weight:750;margin-top:4px;padding:2px 4px;border-radius:5px;background:#0a7043;color:#fff}.cd .ct u.dn{background:#b3301a}.cd .ct i{font-style:normal;font-size:12px;font-weight:650;opacity:.8}
 .cp{flex:1;width:100%;min-height:0;position:relative;display:grid;place-items:center}.cp .tm{position:absolute;right:2px;top:7px;width:20px;height:20px}
 .cp.nf .tm{position:static;width:46%;height:auto;aspect-ratio:1;font-size:13px;margin-top:14px}
 .pf{position:absolute;inset:auto -6% 0;width:112%;height:86%;object-fit:contain;object-position:bottom}

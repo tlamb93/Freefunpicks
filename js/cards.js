@@ -17,21 +17,40 @@ const Cards = (() => {
   /* Each sport is its own pool, with its own cards, squad and trade-ins. */
   const POOLS = { nfl: ['nfl'], cfb: ['cfb'], nba: ['nba'], cbb: ['cbb'], nhl: ['nhl'], mlb: ['mlb'], soccer: ['epl', 'laliga', 'seriea', 'mls'] };
   const poolOf = lg => (POOLS[lg] ? lg : 'soccer');
-  const blank = () => ({ sport: 'nfl', own: {}, squads: {}, spent: 0, earned: 0, opened: {}, played: {}, days: {}, log: [], starters: {} });
+  const blank = () => ({ sport: 'nfl', own: {}, squads: {}, spent: 0, earned: 0, opened: {}, played: {}, days: {}, log: [], starters: {}, rated: {} });
 
   /* Rating by where a player stands in their league: first is 99, tenth about 93, hundredth about 83. */
   const rating = rank => Math.max(60, Math.round(99 - 2.2 * Math.log(1 + rank) - rank * 0.06));
   const tierOf = ovr => TIERS.slice().reverse().find(t => ovr >= FLOOR[t]) || 'bronze';
   const key = p => p.lg + ':' + p.id;
   /* A league's players sorted into tiers. expect = steadied average, so three good games don't make an Icon. */
+  const ranked = (list, expect) => list.map(p => [expect(p), p]).sort((a, b) => b[0] - a[0]).map(([, p], i) => { const ovr = rating(i); return { ...p, ovr, tier: tierOf(ovr) }; });
   function rate(list, expect) {
     const out = { bronze: [], silver: [], gold: [], elite: [], icon: [] };
-    list.map(p => [expect(p), p]).sort((a, b) => b[0] - a[0]).slice(0, 420).forEach(([, p], i) => { const ovr = rating(i), tier = tierOf(ovr); out[tier].push({ ...p, ovr, tier }); });
+    ranked(list, expect).slice(0, 420).forEach(p => out[p.tier].push(p));
     return out;
   }
   /* Brings owned cards up to date with a freshly loaded pool: trades, averages and conferences. */
   function sync(own, list) {
     for (const p of list) { const c = own[key(p)]; if (c) Object.assign(c, { tid: p.tid, ab: p.ab, c: p.c, logo: p.logo, avg: p.avg }, p.cf ? { cf: p.cf } : {}); }
+  }
+  /* Enough games played for ratings to mean something. False in the off-season and the first days of a new one. */
+  function ripe(lg, list) {
+    const gp = list.map(p => p.gp).sort((a, b) => b - a).slice(0, 100);
+    return list.length >= 100 && gp[50] >= (lg === 'nfl' || lg === 'cfb' ? 2 : 5);
+  }
+  /* The daily update: owned cards move to their player's current rating and tier, up or down. Anyone missing
+     from the list keeps their card as it is. Hot cards get their boost on top, in ovr(). Returns what moved. */
+  function rerate(own, lg, list, expect, day) {
+    if (!ripe(lg, list)) return null;
+    const now = new Map(ranked(list, expect).map(p => [key(p), p])), moved = [];
+    for (const k in own) {
+      const c = own[k], p = now.get(k); if (c.lg !== lg || c.team) continue;
+      if (c.first == null) c.first = c.ovr;
+      delete c.mv; if (!p || p.ovr === c.ovr) continue;
+      c.mv = { d: p.ovr - c.ovr, day, tier: p.tier === c.tier ? '' : c.tier }; c.ovr = p.ovr; c.tier = p.tier; moved.push(c);
+    }
+    return moved;
   }
   /* Lines saved squads up by position. The first version kept one squad for all sports; those cards go to their own sport. */
   function squadsFrom(saved, own) {
@@ -59,9 +78,9 @@ const Cards = (() => {
   /* Puts a drawn player in the collection. Returns true when it is a new card. */
   function add(own, p, at) {
     const k = key(p), c = own[k];
-    if (c) { c.n++; if (p.ovr > c.ovr) { c.ovr = p.ovr; c.tier = p.tier; } return false; }
+    if (c) { c.n++; return false; }
     const { id, lg, nm, sh, pos, tid, ab, c: color, logo, img, avg, ovr, tier, cf, col, nat, bio } = p;
-    own[k] = { id, lg, nm, sh, pos, tid, ab, c: color, logo, img, avg, ovr, tier, n: 1, at, coins: 0, ...(cf ? { cf } : {}), ...(bio ? { col, nat, bio } : {}) };
+    own[k] = { id, lg, nm, sh, pos, tid, ab, c: color, logo, img, avg, ovr, tier, first: ovr, n: 1, at, coins: 0, ...(cf ? { cf } : {}), ...(bio ? { col, nat, bio } : {}) };
     return true;
   }
 
@@ -153,6 +172,6 @@ const Cards = (() => {
 
   /* A team you read well: 8 or more decided picks in its games, and 62% right. */
   const teamCards = teams => teams.filter(t => t.rec.d >= 8 && t.rec.pct >= 0.62).map(t => ({ id: 't' + t.id, lg: t.lg, nm: t.nm, sh: t.nm, pos: 'Team', tid: String(t.id), ab: t.ab, c: t.c, logo: t.logo, img: false, avg: 0, ovr: Math.min(99, Math.round(84 + t.rec.z * 3.5 + t.rec.d / 10)), tier: 'icon', team: 1, w: t.rec.w, l: t.rec.l }));
-  return { TIERS, NAMES, PACKS, TRADE, HOT_DAYS, HOT_UP, POOLS, poolOf, sync, squadsFrom, blank, rating, tierOf, key, rate, roll, draw, add, earnedPacks, waiting, isHot, ovr, group, groupWord, country, college, LINKS, kindsFor, starterCount, startersLeft, drawStarter, chemistry, payout, tradeOk, spare, take, teamCards };
+  return { TIERS, NAMES, PACKS, TRADE, HOT_DAYS, HOT_UP, POOLS, poolOf, sync, ripe, rerate, squadsFrom, blank, rating, tierOf, key, rate, roll, draw, add, earnedPacks, waiting, isHot, ovr, group, groupWord, country, college, LINKS, kindsFor, starterCount, startersLeft, drawStarter, chemistry, payout, tradeOk, spare, take, teamCards };
 })();
 if (typeof module === 'object') module.exports = Cards;

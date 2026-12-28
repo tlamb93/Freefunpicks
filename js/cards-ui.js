@@ -13,11 +13,13 @@ const CardsUI = kit => {
   const inSport = c => C.poolOf(c.lg) === sport(), mine = () => Object.values(K().own).filter(inSport);
   const best = (a, b) => C.ovr(b, NOW()) - C.ovr(a, NOW()) || a.nm.localeCompare(b.nm);
 
+  /* How far a card moved in the latest daily update. */
+  const mv = c => (c.mv ? `<u class="${c.mv.d > 0 ? 'up' : 'dn'}">${c.mv.d > 0 ? '▲' : '▼'}${Math.abs(c.mv.d)}</u>` : '');
   /* One card. The team color sits behind the player; the edge shows the tier. */
   function card(c, o = {}) {
     const hot = C.isHot(c, NOW()), k = C.key(c), tag = o.act ? 'button' : 'div';
     const face = c.img && !window.SNAPSHOT ? `<img class="pf" src="${esc(Players.face(c))}" alt="" loading="lazy" onerror="this.parentNode.classList.add('nf');this.remove()">` : '';
-    return `<${tag} class="cd ${c.tier} ${c.team ? 'team' : ''} ${hot ? 'hot' : ''} ${o.cls || ''}" style="--c:#${/^[0-9a-f]{6}$/i.test(c.c) ? c.c : '555555'}" ${o.act ? `data-a="${o.act}" data-k="${esc(k)}" ${o.attr || ''} aria-label="${esc(c.nm)}, ${C.NAMES[c.tier]}, rated ${C.ovr(c, NOW())}${hot ? ', hot' : ''}"` : ''}><span class="ct"><b>${C.ovr(c, NOW())}</b><i>${esc(c.pos)}</i></span><span class="cp ${face ? '' : 'nf'}">${badge(c)}${face}</span><span class="cn">${esc(c.team ? c.nm : c.sh.replace(/^\S+\.\s*/, ''))}</span><span class="cl">${esc(c.team ? `${c.w}-${c.l} reading them` : o.mini ? c.ab : c.cf ? `${c.ab} ${c.cf}` : C.POOLS[c.lg] ? c.ab : `${c.ab} ${lgName(c.lg)}`)}</span>${c.n > 1 ? `<em>×${c.n}</em>` : ''}${hot ? '<em class="h">Hot</em>' : ''}</${tag}>`;
+    return `<${tag} class="cd ${c.tier} ${c.team ? 'team' : ''} ${hot ? 'hot' : ''} ${o.cls || ''}" style="--c:#${/^[0-9a-f]{6}$/i.test(c.c) ? c.c : '555555'}" ${o.act ? `data-a="${o.act}" data-k="${esc(k)}" ${o.attr || ''} aria-label="${esc(c.nm)}, ${C.NAMES[c.tier]}, rated ${C.ovr(c, NOW())}${hot ? ', hot' : ''}${c.mv ? `, ${c.mv.d > 0 ? 'up' : 'down'} ${Math.abs(c.mv.d)}` : ''}"` : ''}><span class="ct"><b>${C.ovr(c, NOW())}</b><i>${esc(c.pos)}</i>${mv(c)}</span><span class="cp ${face ? '' : 'nf'}">${badge(c)}${face}</span><span class="cn">${esc(c.team ? c.nm : c.sh.replace(/^\S+\.\s*/, ''))}</span><span class="cl">${esc(c.team ? `${c.w}-${c.l} reading them` : o.mini ? c.ab : c.cf ? `${c.ab} ${c.cf}` : C.POOLS[c.lg] ? c.ab : `${c.ab} ${lgName(c.lg)}`)}</span>${c.n > 1 ? `<em>×${c.n}</em>` : ''}${hot ? '<em class="h">Hot</em>' : ''}</${tag}>`;
   }
 
   /* ---------- squad ---------- */
@@ -35,6 +37,8 @@ const CardsUI = kit => {
     if (!all) return `<div class="empty"><b>No ${spName(sport())} cards yet</b>${st ? `You have ${plural(st, 'free Silver pack')} that will fill every spot on this team.` : n ? `You have ${plural(n, 'pack')} to open in any sport.` : 'Open a pack to start.'} Cards earn coins when their player has a big game.<div class="btns" style="justify-content:center">${st ? '<button class="btn" data-a="cstart">Open a starter pack</button>' : '<button class="btn" data-a="cv" data-v="packs">Go to packs</button>'}</div></div>`;
     let h = `<div class="kp">${[[sq.length ? Math.round(sq.reduce((s, c) => s + C.ovr(c, NOW()), 0) / sq.length) : '–', 'Squad rating'], ['+' + ch.boost + '%', 'Chemistry'], [nice(mine().reduce((s, c) => s + (c.coins || 0), 0)), 'Coins earned']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>${st ? `<div class="banner" style="margin:var(--gap) 0 0"><span>${plural(st, 'free starter pack')} left</span><button data-a="cstart" ${ui.opening ? 'disabled' : ''}>${ui.opening ? 'Opening' : 'Open'}</button></div>` : ''}${field(sport())}
 <div class="btns"><button class="btn alt" data-a="cbest">Best rated squad</button></div><p class="soft small" style="margin-top:8px">Tap a spot to add, swap or move a card. Squad cards earn double, plus chemistry. <button class="lk" data-a="crules">How cards earn</button></p>`;
+    const mvs = mine().filter(c => c.mv).sort((a, b) => Math.abs(b.mv.d) - Math.abs(a.mv.d) || best(a, b));
+    if (mvs.length) h += `<h2>Rating changes</h2><p class="soft small" style="margin:-6px 0 8px">${mvs.filter(c => c.mv.d > 0).length} up and ${mvs.filter(c => c.mv.d < 0).length} down in the last update.</p><div class="rows two">${mvs.slice(0, ui.cmv ? 200 : 8).map(c => `<button class="pl" data-a="copen" data-k="${esc(C.key(c))}" style="width:100%;text-align:left"><span class="n"><b>${esc(c.nm)}</b><small>${esc(c.pos)}, ${esc(c.ab)}${c.mv.tier ? `. ${C.NAMES[c.mv.tier]} to ${C.NAMES[c.tier]}` : ''}</small></span><span class="soft">${c.ovr - c.mv.d} to ${c.ovr}</span><b class="${c.mv.d > 0 ? 'w' : 'l'}" style="width:42px;text-align:right">${c.mv.d > 0 ? '▲' : '▼'} ${Math.abs(c.mv.d)}</b></button>`).join('')}</div>${mvs.length > 8 && !ui.cmv ? '<div class="btns"><button class="btn alt" data-a="cmv">Show all</button></div>' : ''}`;
     const past = K().log.filter(x => x.lg && C.poolOf(x.lg) === sport()), log = past.slice(0, ui.cmore || 12);
     h += `<h2>Big games</h2>${log.length ? `<div class="rows two">${log.map(x => `<div class="pl"><span class="n"><b>${esc(x.nm)}</b>${x.m ? ' <i class="qn">Hot for a week</i>' : ''}<small>${esc(x.line)}</small><small>${dateShort(x.day + 'T12:00:00')}, ${x.fp.toFixed(1)} against a usual ${x.avg.toFixed(1)}</small></span><b class="w">+${x.coins}</b></div>`).join('')}</div>${past.length > log.length ? '<div class="btns"><button class="btn alt" data-a="cmore">Show more</button></div>' : ''}` : '<div class="card soft">Nothing yet. When one of your players has a big game, the coins show up here.</div>'}`;
     return h;
@@ -112,7 +116,7 @@ const CardsUI = kit => {
     if (teams.length && S() === s) commit();
   }
   function reveal(title, got, fresh, more = '') {
-    modal(`<h2>${esc(title)}</h2><p class="soft small">Tap a card to turn it over.</p><div class="cg rv">${got.map((p, i) => `<button class="fl" data-a="cflip" aria-label="Turn over card ${i + 1}"><span class="bk ${p.tier}"></span>${card({ ...p, n: 1, coins: 0 })}<span class="nw">${fresh[i] ? 'New' : 'Extra copy'}</span></button>`).join('')}</div><div class="btns"><button class="btn" data-a="cshow">Turn over all</button>${more}<button class="btn alt" data-a="close">Done</button></div>`);
+    modal(`<h2>${esc(title)}</h2><p class="soft small">Tap a card to turn it over.</p><div class="cg rv">${got.map((p, i) => `<button class="fl" data-a="cflip" aria-label="Turn over card ${i + 1}"><span class="bk ${p.tier}"></span>${card({ ...p, n: 1, coins: 0, mv: null })}<span class="nw">${fresh[i] ? 'New' : 'Extra copy'}</span></button>`).join('')}</div><div class="btns"><button class="btn" data-a="cshow">Turn over all</button>${more}<button class="btn alt" data-a="close">Done</button></div>`);
     ui.best = got[got.length - 1].tier;
   }
   const flip = b => { b.classList.add('up'); const c = b.querySelector('.cd'); b.setAttribute('aria-label', c.innerText.replace(/\s+/g, ' ')); if (c.classList.contains('icon') || c.classList.contains('elite')) setTimeout(kit.burst, 250); };
@@ -133,15 +137,16 @@ const CardsUI = kit => {
     t[i] = c; return t;
   }
   const act = {
+    cmv() { ui.cmv = 1; draw(); },
     cstart() { starter(); },
-    csport(d) { K().sport = d.v; ui.clg = ''; ui.cmore = 0; save(); draw(); },
+    csport(d) { K().sport = d.v; ui.clg = ''; ui.cmore = ui.cmv = 0; save(); draw(); },
     cv(d) { ui.cv = d.v; ui.cmore = 0; draw(); scrollTo(0, 0); },
     cmore() { ui.cmore = (ui.cmore || (ui.cv === 'all' ? 60 : 12)) + 60; draw(); },
     cfree(d) { open(d.t, true); }, cbuy(d) { open(d.t, false); },
     cshow() { document.querySelectorAll('.fl:not(.up)').forEach((b, i) => setTimeout(() => flip(b), i * 220)); },
     copen(d) {
       const c = K().own[d.k]; if (!c) return; const on = squadOf(C.poolOf(c.lg)).includes(d.k), hot = C.isHot(c, NOW());
-      modal(`<h2>${esc(c.nm)}</h2><div class="cbig">${card({ ...c, n: 1 })}<div class="rows">${[['Tier', c.team ? 'Team card' : C.NAMES[c.tier]], c.cf ? ['Conference', c.cf] : ['League', lgName(c.lg)], c.team ? ['Your record', `${c.w}-${c.l}`] : ['Usual score', c.avg.toFixed(1)], C.group(c) && C.groupWord(sport()) === 'division' ? ['Division', C.group(c)] : null, c.col && C.college(c) ? ['College', c.col] : null, c.nat ? ['Country', c.nat] : null, c.team ? null : ['Copies', c.n], c.team ? null : ['Coins earned', nice(c.coins || 0)], ['Since', dateShort(c.at)]].filter(Boolean).map(x => `<div><span class="soft">${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>${hot ? `<p class="small" style="margin-top:10px">Hot until ${dateShort(c.hot)}: rated ${C.HOT_UP} higher and earning 50% more.</p>` : ''}${c.team ? `<p class="small" style="margin-top:10px">You read this team well. On the sideline it links as a teammate to all of its players.</p>` : ''}<div class="btns"><button class="btn" data-a="csq" data-k="${esc(d.k)}">${on ? 'Take out of squad' : 'Put in squad'}</button>${on ? `<button class="btn alt" data-a="cswapin" data-i="${seatsOf(sport()).findIndex(x => x && C.key(x) === d.k)}">Swap or move</button>` : ''}</div>`);
+      modal(`<h2>${esc(c.nm)}</h2><div class="cbig">${card({ ...c, n: 1 })}<div class="rows">${[['Tier', c.team ? 'Team card' : C.NAMES[c.tier]], c.cf ? ['Conference', c.cf] : ['League', lgName(c.lg)], c.team ? ['Your record', `${c.w}-${c.l}`] : ['Usual score', c.avg.toFixed(1)], C.group(c) && C.groupWord(sport()) === 'division' ? ['Division', C.group(c)] : null, c.col && C.college(c) ? ['College', c.col] : null, c.nat ? ['Country', c.nat] : null, c.team ? null : ['Last change', c.mv ? (c.mv.d > 0 ? '▲ ' : '▼ ') + Math.abs(c.mv.d) : 'None'], c.team ? null : ['When you got it', c.first || c.ovr], c.team ? null : ['Copies', c.n], c.team ? null : ['Coins earned', nice(c.coins || 0)], ['Since', dateShort(c.at)]].filter(Boolean).map(x => `<div><span class="soft">${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>${hot ? `<p class="small" style="margin-top:10px">Hot until ${dateShort(c.hot)}: rated ${C.HOT_UP} higher and earning 50% more.</p>` : ''}${c.team ? `<p class="small" style="margin-top:10px">You read this team well. On the sideline it links as a teammate to all of its players.</p>` : ''}<div class="btns"><button class="btn" data-a="csq" data-k="${esc(d.k)}">${on ? 'Take out of squad' : 'Put in squad'}</button>${on ? `<button class="btn alt" data-a="cswapin" data-i="${seatsOf(sport()).findIndex(x => x && C.key(x) === d.k)}">Swap or move</button>` : ''}</div>`);
     },
     csq(d) {
       const c = K().own[d.k], sp = C.poolOf(c.lg), at = seatsOf(sp), i = at.indexOf(c);
@@ -178,7 +183,7 @@ const CardsUI = kit => {
       C.take(K().own, keys); const fresh = C.add(K().own, x, new Date().toISOString()); ui.trade = null; commit(); reveal('Trade-in', [x], [fresh]);
     },
     codds() { modal(`<h2>Pack odds</h2><p class="soft small">Chance for each card. One card in most packs is guaranteed at the level shown in the shop.</p><div style="overflow-x:auto;margin-top:12px"><table class="tb"><tr><th>Pack</th>${T.map(t => `<th>${C.NAMES[t]}</th>`).join('')}</tr>${T.map(p => `<tr><td><b>${C.NAMES[p]}</b></td>${C.PACKS[p].odds.map(o => `<td>${o ? o + '%' : '–'}</td>`).join('')}</tr>`).join('')}</table></div>`); },
-    crules() { modal(`<h2>How cards earn</h2><p>A card pays when its player has a big game: at least 25 points and 30% better than their usual score, on the same scoring the lineup uses. Any score of 65 counts too. Doubling their usual score, with at least 45, is a monster game. That pays twice as much and makes the card hot for a week, with a rating ${C.HOT_UP} higher and 50% more coins.</p><div class="rows ladder" style="margin:14px 0">${T.slice().reverse().map(t => `<div><span>${C.NAMES[t]}</span><span>${C.payout({ tier: t, avg: 20 }, 30, {}).coins} coins, ${C.payout({ tier: t, avg: 20 }, 30, { squad: 1, boost: 0 }).coins} in your squad</span></div>`).join('')}</div><p>Chemistry runs along the lines on the field, between players next to each other. ${C.kindsFor(sport()).map(k => `A ${kindName(k, sport())} link adds ${C.LINKS[k]}%.`).join(' ')} One line can carry more than one link, and the total tops out at 100%.${['nhl', 'soccer'].includes(sport()) ? '' : ' Two Americans do not count as a same-country link here, because most of these players are American.'}</p><p style="margin-top:10px">Only games that start after you got the card count. Get 62% of your picks right in a team's games, over at least eight, and you unlock a special card for that team.</p>`); },
+    crules() { modal(`<h2>How cards earn</h2><p>A card pays when its player has a big game: at least 25 points and 30% better than their usual score, on the same scoring the lineup uses. Any score of 65 counts too. Doubling their usual score, with at least 45, is a monster game. That pays twice as much and makes the card hot for a week, with a rating ${C.HOT_UP} higher and 50% more coins.</p><div class="rows ladder" style="margin:14px 0">${T.slice().reverse().map(t => `<div><span>${C.NAMES[t]}</span><span>${C.payout({ tier: t, avg: 20 }, 30, {}).coins} coins, ${C.payout({ tier: t, avg: 20 }, 30, { squad: 1, boost: 0 }).coins} in your squad</span></div>`).join('')}</div><p>Chemistry runs along the lines on the field, between players next to each other. ${C.kindsFor(sport()).map(k => `A ${kindName(k, sport())} link adds ${C.LINKS[k]}%.`).join(' ')} One line can carry more than one link, and the total tops out at 100%.${['nhl', 'soccer'].includes(sport()) ? '' : ' Two Americans do not count as a same-country link here, because most of these players are American.'}</p><p style="margin-top:10px">Ratings update once a day from the latest stats, and a card can move up or down a tier. Nothing changes in the off-season.</p><p style="margin-top:10px">Only games that start after you got the card count. Get 62% of your picks right in a team's games, over at least eight, and you unlock a special card for that team.</p>`); },
   };
   document.addEventListener('click', e => { const b = e.target.closest('.fl'); if (b && !b.classList.contains('up')) flip(b); });
   act.cflip = () => {};
@@ -226,6 +231,23 @@ const CardsUI = kit => {
       if (moved) commit();
     } finally { busy = false; }
   }
+  /* Once a day per league, starting with the sport on screen. The day turns over at 6 AM Eastern, after the late games. */
+  let rating = false, tried = 0;
+  async function rerate() {
+    if (rating || S().sample || window.SNAPSHOT || Date.now() - tried < 300000) return;
+    const s = S(), day = E.slate(new Date(Date.now() - 6 * 36e5).toISOString()), need = [...new Set(Object.values(s.cards.own).filter(c => !c.team).map(c => c.lg))].filter(l => s.cards.rated[l] !== day).sort((a, b) => (C.poolOf(b) === sport()) - (C.poolOf(a) === sport()));
+    if (!need.length) return; rating = true; tried = Date.now(); let up = 0, down = 0;
+    try {
+      for (const lg of need) {
+        let list; try { list = await Players.league(lg); } catch (e) { continue; }
+        if (S() !== s) return; if (!list.whole) continue;
+        list = list.filter(p => p.avg > 0); C.sync(s.cards.own, list);
+        const m = C.rerate(s.cards.own, lg, list, Lineup.expect, day); s.cards.rated[lg] = day;
+        if (m) { up += m.filter(c => c.mv.d > 0).length; down += m.filter(c => c.mv.d < 0).length; } commit();
+      }
+      if (up || down) toast(`Ratings updated: ${up} up, ${down} down`);
+    } finally { rating = false; }
+  }
   /* Special cards for teams you read well. Once earned, they stay and keep up with the record. */
   function unlockTeams() {
     const k = K(); let got = null, moved = false;
@@ -237,5 +259,5 @@ const CardsUI = kit => {
     if (moved) commit(); if (got) toast(`New team card: ${got.nm}`);
   }
   const ready = () => { if (S().sample || window.SNAPSHOT) return 0; const w = C.waiting(S()); return w.bronze + w.silver + w.gold + Object.keys(C.POOLS).reduce((s, x) => s + C.startersLeft(K(), x), 0); };
-  return { view, act, settle, ready };
+  return { view, act, settle: () => settle().then(rerate), ready };
 };

@@ -89,7 +89,9 @@ const Players = (() => {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 20000);
     try { const r = await fetch(HOST + u, { signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); }
   }
-  const mem = {};
+  const mem = {}; let memAt = Date.now(); const KEEP = DAY / 4;
+  /* An app left open for days still picks up new stats. */
+  const expire = () => { if (Date.now() - memAt > KEEP) { for (const k in mem) if (!k.startsWith('bio.')) delete mem[k]; memAt = Date.now(); } };
   /* Between MLS seasons the plain roster has no stats, so ask for the latest season that does. */
   async function roster(lg, path, tid) {
     const y = new Date().getFullYear();
@@ -124,16 +126,18 @@ const Players = (() => {
   }
   /* Everyone in a league's card pool, with team colors. */
   async function league(lg) {
+    expire();
     const each = l => Promise.all(l.map(t => season(lg, t).catch(() => null))), ids = Object.keys(Teams[lg]);
-    const list = Engine.LEAGUES[lg].soccer ? (await each(ids)).flatMap(x => x || []) : POWER[lg] ? await power(lg) : await season(lg);
-    return list.map(p => ({ ...p, ...team(lg, p) }));
+    let whole = true; const list = Engine.LEAGUES[lg].soccer ? (await each(ids)).flatMap(x => { if (!x) whole = false; return x || []; }) : POWER[lg] ? await power(lg) : await season(lg);
+    /* whole is false when some teams didn't load, which would throw off anyone's rank. */
+    return Object.assign(list.map(p => ({ ...p, ...team(lg, p) })), { whole });
   }
-  /* Season averages for a league, kept for half a day. Soccer loads by team.
+  /* Season averages for a league, kept for six hours. Soccer loads by team.
      Session storage, so this never competes with the picks for space. */
   function season(lg, tid) {
     const key = 'ffp.pool.' + lg + (tid ? '.' + tid : '');
     if (mem[key]) return mem[key];
-    try { const c = JSON.parse(sessionStorage.getItem(key)); if (c && Date.now() - c.at < DAY / 2 && c.list.length) return (mem[key] = Promise.resolve(c.list)); } catch (e) {}
+    try { const c = JSON.parse(sessionStorage.getItem(key)); if (c && Date.now() - c.at < KEEP && c.list.length) return (mem[key] = Promise.resolve(c.list)); } catch (e) {}
     const path = Engine.LEAGUES[lg].path;
     const job = (tid ? roster(lg, path, tid)
       : Promise.all([Promise.all(QUERIES[lg].map(q => json(`common/v3/sports/${path}/statistics/byathlete?isqualified=false&${q}`))), ['nba', 'nfl', 'nhl', 'mlb'].includes(lg) ? json(`site/v2/sports/${path}/injuries`).then(injuries, () => ({})) : {}])

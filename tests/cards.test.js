@@ -89,3 +89,13 @@ test('starter packs always fill every spot in every sport, even around cards alr
   }
   assert.equal(C.startersLeft(C.blank(), 'nfl'), 3); assert.equal(C.startersLeft({ starters: { nfl: 3 } }, 'nfl'), 0);
 });
+test('owned cards follow the daily ratings, both ways, and are left alone when there is nothing to go on', () => {
+  const at = i => list[i], own = {}, day = '2026-12-28'; [5, 60, 200].forEach(i => C.add(own, { ...at(i), ovr: 85, tier: 'gold' }, 'now')); C.add(own, { id: 'gone', lg: 'nba', nm: 'x', ovr: 80, tier: 'silver' }, 'now'); C.add(own, { id: '5', lg: 'nfl', nm: 'y', ovr: 70, tier: 'bronze' }, 'now'); own['nba:t1'] = { id: 't1', lg: 'nba', team: 1, ovr: 90, tier: 'icon' };
+  own['nba:5'].hot = '2027-01-01T00:00:00Z';
+  const m = C.rerate(own, 'nba', list, p => p.avg, day); assert.equal(m.length, 3);
+  assert.ok(own['nba:5'].ovr > 90 && own['nba:5'].tier === 'icon' && own['nba:5'].mv.tier === 'gold'); assert.equal(C.ovr(own['nba:5'], new Date('2026-12-29')), Math.min(99, own['nba:5'].ovr + 4));
+  assert.ok(own['nba:200'].ovr < 85 && own['nba:200'].mv.d < 0); assert.equal(own['nba:200'].first, 85);
+  assert.equal(own['nba:gone'].ovr, 80); assert.equal(own['nfl:5'].ovr, 70); assert.equal(own['nba:t1'].ovr, 90);
+  assert.equal(C.rerate(own, 'nba', list, p => p.avg, day).length, 0); assert.equal(own['nba:5'].mv, undefined);
+  const was = own['nba:60'].ovr; assert.equal(C.rerate(own, 'nba', list.map(p => ({ ...p, gp: 1, avg: 400 - p.avg })), p => p.avg, day), null); assert.equal(C.rerate(own, 'nba', list.slice(0, 40), p => p.avg, day), null); assert.equal(own['nba:60'].ovr, was);
+});
