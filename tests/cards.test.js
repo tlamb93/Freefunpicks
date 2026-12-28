@@ -23,12 +23,26 @@ test('winning picks earn packs, Locks earn the best, and opened ones are used up
   assert.deepEqual(C.waiting({ picks, cards }), { bronze: 1, silver: 2, gold: 1 }); assert.equal(C.earnedPacks(picks).toNext, 2);
   cards.opened = { gold: 1, silver: 5 }; assert.deepEqual(C.waiting({ picks, cards }), { bronze: 1, silver: 0, gold: 0 });
 });
-test('teammates and league or conference mates build chemistry, up to 100%', () => {
-  const c = (lg, tid) => ({ lg, tid });
-  assert.equal(C.chemistry([c('nba', '1'), c('nba', '1'), c('nba', '2'), c('nfl', '1')]).boost, 20);
-  assert.equal(C.chemistry([c('epl', '1'), c('epl', '2'), c('mls', '3')]).boost, 5);
-  assert.equal(C.chemistry([{ ...c('cfb', '1'), cf: 'SEC' }, { ...c('cfb', '2'), cf: 'SEC' }, { ...c('cfb', '3'), cf: 'ACC' }, c('cfb', '4'), c('cfb', '5')]).boost, 5);
-  assert.equal(C.chemistry(Array(6).fill(c('nba', '1'))).boost, 100); assert.equal(C.chemistry([]).boost, 0);
+test('neighbors on the field build chemistry, and the team card links to its players', () => {
+  const p = (lg, tid, x) => ({ lg, tid, ...x }), empty = n => Array(n).fill(null);
+  const nba = [p('nba', '2'), p('nba', '2'), p('nba', '17'), null, p('nba', '7'), null], r = C.chemistry('nba', nba);
+  assert.equal(r.n.team, 1); assert.equal(r.n.group, 1); assert.equal(r.boost, 25);                       // C-F teammates, C-F same division
+  assert.equal(C.chemistry('nba', [null, p('nba', '2'), p('nba', '2'), null, null, null]).boost, 0);  // not next to each other
+  assert.equal(C.chemistry('nba', [null, p('nba', '2'), p('nba', '2'), null, null, p('nba', '2', { team: 1 })]).boost, 40);
+  assert.equal(C.chemistry('cfb', [p('cfb', '1', { cf: 'SEC' }), p('cfb', '3', { cf: 'SEC' }), p('cfb', '4'), p('cfb', '5'), ...empty(4)]).boost, 5);
+  assert.equal(C.chemistry('soccer', Array.from({ length: 11 }, (_, i) => p('epl', '' + i)).concat(null)).boost, 80);
+  assert.equal(C.chemistry('nfl', Array(7).fill(p('nfl', '1')).concat(null)).boost, 100); assert.equal(C.chemistry('nhl', empty(7)).boost, 0);
+});
+test('every formation is drawable, and cards only sit where they can play', () => {
+  for (const s in C.POOLS) {
+    const F = Field.FORM[s], sp = Field.spots(s), h = F.card * 1.4 / F.ratio;
+    F.next.forEach(l => l.forEach(i => assert.ok(sp[i] && !sp[i].team))); assert.equal(new Set(F.next.map(l => l.slice().sort().join())).size, F.next.length);
+    F.spots.forEach(([n, x, y], i) => { assert.ok(x >= F.card / 2 && x <= 100 - F.card / 2 && y >= h / 2 && y <= 100 - h / 2, s + ' ' + n + ' leaves the field'); F.spots.slice(i + 1).forEach(([m, a, b]) => assert.ok(Math.abs(a - x) >= F.card || Math.abs(b - y) >= h, `${s} ${n} overlaps ${m}`)); });
+    assert.ok(Field.turf(s).length > 50);
+  }
+  const c = (id, pos, x) => ({ id, pos, lg: 'nfl', ...x }), te = c('1', 'TE'), rb = c('2', 'RB'), wr = [3, 4, 5, 6].map(i => c('' + i, 'WR')), qb = [c('7', 'QB'), c('8', 'QB')];
+  const at = Field.seat('nfl', [rb, ...wr, te, ...qb, c('9', 'Team', { team: 1 })]); assert.equal(at.filter(Boolean).length, 8); assert.ok(!at.includes(qb[1])); assert.equal(at[7].id, '9');
+  at.forEach((x, i) => assert.ok(!x || Field.fits(Field.spots('nfl')[i], x)));
 });
 test('big games pay, ordinary ones do not, and squad, chemistry and hot cards add up', () => {
   const g = { tier: 'gold', avg: 30 };
@@ -50,11 +64,28 @@ test('trade-ins use extras first and protect the squad', () => {
 test('reading a team well unlocks its card', () => {
   const t = (w, l) => ({ id: '15', lg: 'nfl', nm: 'Dolphins', ab: 'MIA', rec: { d: w + l, w, l, pct: w / (w + l), z: 1 } });
   assert.equal(C.teamCards([t(4, 1), t(5, 5)]).length, 0); const [c] = C.teamCards([t(7, 3)]); assert.equal(c.nm, 'Dolphins'); assert.ok(c.ovr > 80);
-  assert.equal(C.chemistry([c, { lg: 'nfl', tid: '15' }]).team, 1);
 });
 test('each sport is its own pool: old mixed squads split up and trades stay inside a sport', () => {
   const own = {}; [['nba', 1], ['nfl', 1], ['nba', 2], ['epl', 1], ['mls', 1]].forEach(([lg, id]) => C.add(own, { id: '' + id, lg, nm: 'x', tier: 'bronze', ovr: 60 }, 'now'));
-  assert.deepEqual(C.squadsFrom({ squad: ['nba:1', 'nfl:1', 'nba:2', 'epl:1', 'gone:1'] }, own), { nba: ['nba:1', 'nba:2'], nfl: ['nfl:1'], soccer: ['epl:1'] });
-  assert.deepEqual(C.squadsFrom({ squads: { nba: ['nba:1'] } }, own), { nba: ['nba:1'] });
+  own['nba:1'].pos = 'G'; own['nba:2'].pos = 'C'; own['nfl:1'].pos = 'QB'; own['epl:1'].pos = 'G'; own['mls:1'].pos = 'F';
+  const q = C.squadsFrom({ squad: ['nba:1', 'nfl:1', 'nba:2', 'epl:1', 'gone:1'] }, own); assert.deepEqual(q.nba, ['nba:2', null, null, 'nba:1', null, null]); assert.equal(q.nfl[4], 'nfl:1'); assert.equal(q.soccer[10], 'epl:1');
+  assert.deepEqual(C.squadsFrom({ squads: { nba: ['nba:1', 'nba:2'] } }, own).nba, q.nba);
+  const moved = [null, null, 'nba:2', null, 'nba:1', null]; assert.deepEqual(C.squadsFrom({ squads: { nba: moved } }, own).nba, moved);
   assert.equal(C.tradeOk(own, [], ['nba:1', 'nfl:1', 'nba:2', 'epl:1', 'mls:1']), false); assert.deepEqual(C.spare(own, [], 'bronze', 'soccer').rest, ['epl:1', 'mls:1']);
+});
+test('college and country link neighbors, and stack on one line', () => {
+  const c = (lg, tid, col, nat) => ({ lg, tid, col, nat }), two = (a, b, s) => C.chemistry(s, [a, b].concat(Array(Field.spots(s).length - 2).fill(null)));
+  assert.equal(two(c('nba', '2', 'Duke', 'CAN'), c('nba', '13', 'Duke', 'CAN'), 'nba').boost, 15);
+  assert.equal(two(c('nba', '2', 'Duke', 'CAN'), c('nba', '2', 'Duke', 'CAN'), 'nba').boost, 35);       // teammates too, without a separate division link
+  assert.equal(two(c('nba', '2', '', 'USA'), c('nba', '13', '', 'USA'), 'nba').boost, 0); assert.equal(two(c('nhl', '6', 'x', 'USA'), c('nhl', '1', 'x', 'USA'), 'nhl').boost, 5);
+});
+test('starter packs always fill every spot in every sport, even around cards already owned', () => {
+  const POS = { nfl: ['QB', 'RB', 'WR', 'WR', 'TE'], cfb: ['QB', 'RB', 'WR', 'WR', 'TE'], nba: ['G', 'F', 'F', 'G', 'C'], cbb: ['G', 'F', 'F', 'G', 'C'], nhl: ['C', 'LW', 'RW', 'D', 'G'], mlb: ['C', '1B', '2B', '3B', 'SS', 'LF', 'CF', 'RF', 'DH'], soccer: ['F', 'M', 'D', 'G'] };
+  for (const s in C.POOLS) for (let k = 0; k < 200; k++) {
+    const lg = C.POOLS[s][0], P = C.rate(Array.from({ length: 300 }, (_, i) => ({ id: s + i, lg, nm: 'P' + i, sh: 'P' + i, pos: POS[s][i % POS[s].length], tid: '1', avg: 60 - i / 6, gp: 9 })), p => p.avg), own = {}; let at = Array(Field.spots(s).length).fill(null);
+    if (k % 2) { P.gold.slice(0, 4).forEach(p => C.add(own, p, 'now')); at = Field.seat(s, Object.values(own)); }
+    for (let n = 0; n < C.starterCount(s); n++) { const got = C.drawStarter(s, n, P, own, rng); assert.equal(got.length, 3); assert.ok(got.some(p => p.tier !== 'bronze')); got.forEach(p => { assert.ok(C.add(own, p, 'now'), 'no extra copies'); }); at = Field.seat(s, at.filter(Boolean).concat(got.map(p => own[C.key(p)]))); }
+    assert.ok(at.slice(0, -1).every(Boolean), s + ' has an open spot');
+  }
+  assert.equal(C.startersLeft(C.blank(), 'nfl'), 3); assert.equal(C.startersLeft({ starters: { nfl: 3 } }, 'nfl'), 0);
 });

@@ -17,6 +17,7 @@ A pick'em game against the spread and the over/under for the NFL, college footba
 | `js/players.js` | Player season stats, box scores and the shared fantasy scoring |
 | `js/lineup.js`, `js/lineup-ui.js` | Daily lineup: rules, then screen |
 | `js/cards.js`, `js/cards-ui.js` | Cards: packs, squad, chemistry, earnings and trade-ins, then screen |
+| `js/field.js` | Where each sport's squad lines up, and the field drawings |
 | `js/app.js` | The other screens |
 | `js/sample.js` | A made-up season for exploring the stats |
 

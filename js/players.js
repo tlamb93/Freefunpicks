@@ -111,6 +111,21 @@ const Players = (() => {
     if (!mem[key]) (mem[key] = Promise.all(Object.entries(POWER[lg]).map(async ([id, cf]) => fromSeason(lg, await Promise.all(POWER_Q[lg].map(q => json(`common/v3/sports/${path}/statistics/byathlete?isqualified=false&conference=${id}&${q}`)))).filter(p => cf !== 'Notre Dame' || p.tid === '87').map(p => ({ ...p, cf })))).then(x => x.flat())).catch(() => { delete mem[key]; });
     return mem[key];
   }
+  /* Where a team's players went to college and what country they are from, by id. ESPN lists citizenship for soccer
+     and place of birth for everyone else. */
+  function bios(d) {
+    const out = {};
+    for (const g of d.athletes || []) for (const a of g.items || [g]) {
+      const col = a.college || {}, land = d.soccer ? a.citizenship : (a.birthPlace || {}).country || a.citizenship;
+      out[a.id] = { col: col.shortName || col.name || '', nat: /^(us|usa|united states)$/i.test(land || '') ? 'USA' : land || '' };
+    }
+    return out;
+  }
+  function bio(lg, tid) {
+    const key = 'bio.' + lg + '.' + tid, L = Engine.LEAGUES[lg];
+    if (!mem[key]) (mem[key] = json(`site/v2/sports/${L.path}/teams/${encodeURIComponent(tid)}/roster`).then(d => bios({ ...d, soccer: L.soccer }))).catch(() => { delete mem[key]; });
+    return mem[key];
+  }
   /* Everyone in a league's card pool, with team colors. */
   async function league(lg) {
     const T = await teams(lg), list = Engine.LEAGUES[lg].soccer ? (await Promise.all(Object.keys(T).map(t => season(lg, t)))).flat() : POWER[lg] ? await power(lg) : await season(lg);
@@ -161,6 +176,6 @@ const Players = (() => {
   }
   const face = p => (p.img ? `https://a.espncdn.com/i/headshots/${{ nba: 'nba', nfl: 'nfl', nhl: 'nhl', mlb: 'mlb', cfb: 'college-football', cbb: 'mens-college-basketball' }[p.lg] || 'soccer'}/players/full/${encodeURIComponent(p.id)}.png` : '');
   const reset = () => { for (const k in mem) delete mem[k]; for (const k in boxes) delete boxes[k]; };
-  return { reset, family, RULES, SCALE, score, season, league, boxScore, box, fromSeason, fromRoster, injuries, face };
+  return { reset, family, RULES, SCALE, score, season, league, bio, bios, boxScore, box, fromSeason, fromRoster, injuries, face };
 })();
 if (typeof module === 'object') module.exports = Players;

@@ -6,7 +6,10 @@ const CardsUI = kit => {
   Object.assign(ui, { cv: 'squad', clg: '', ctier: '', csort: 'ovr', cmore: 0, trade: null });
   const lgName = l => E.LEAGUES[l].name;
   const SPORT = { soccer: 'Soccer' }, spName = s => SPORT[s] || lgName(s), sport = () => K().sport;
-  const squadOf = s => (K().squads[s] || []).filter(k => K().own[k]), squad = () => squadOf(sport());
+  /* seatsOf: one entry per spot on the field, a card or null. squadOf: just the keys in use. */
+  const seatsOf = s => Field.arrange(s, K().squads[s], k => K().own[k]), squadOf = s => seatsOf(s).filter(Boolean).map(C.key), squad = () => squadOf(sport());
+  const setSeats = (s, at) => { K().squads[s] = at.map(c => (c ? C.key(c) : null)); };
+  const spotName = sp => ({ G: { nhl: 'Goalie', soccer: 'Goalkeeper' }[sport()] || 'Guard', D: 'Defense', F: 'Forward', M: 'Midfield', C: { mlb: 'Catcher' }[sport()] || 'Center' }[sp.name] || sp.name);
   const inSport = c => C.poolOf(c.lg) === sport(), mine = () => Object.values(K().own).filter(inSport);
   const best = (a, b) => C.ovr(b, NOW()) - C.ovr(a, NOW()) || a.nm.localeCompare(b.nm);
 
@@ -14,16 +17,24 @@ const CardsUI = kit => {
   function card(c, o = {}) {
     const hot = C.isHot(c, NOW()), k = C.key(c), tag = o.act ? 'button' : 'div';
     const face = c.img && !window.SNAPSHOT ? `<img class="pf" src="${esc(Players.face(c))}" alt="" loading="lazy" onerror="this.parentNode.classList.add('nf');this.remove()">` : '';
-    return `<${tag} class="cd ${c.tier} ${c.team ? 'team' : ''} ${hot ? 'hot' : ''} ${o.cls || ''}" style="--c:#${/^[0-9a-f]{6}$/i.test(c.c) ? c.c : '555555'}" ${o.act ? `data-a="${o.act}" data-k="${esc(k)}" ${o.attr || ''} aria-label="${esc(c.nm)}, ${C.NAMES[c.tier]}, rated ${C.ovr(c, NOW())}${hot ? ', hot' : ''}"` : ''}><span class="ct"><b>${C.ovr(c, NOW())}</b><i>${esc(c.pos)}</i></span><span class="cp ${face ? '' : 'nf'}">${badge(c)}${face}</span><span class="cn">${esc(c.team ? c.nm : c.sh.replace(/^\S+\.\s*/, ''))}</span><span class="cl">${esc(c.team ? `${c.w}-${c.l} reading them` : c.cf ? `${c.ab} ${c.cf}` : C.POOLS[c.lg] ? c.ab : `${c.ab} ${lgName(c.lg)}`)}</span>${c.n > 1 ? `<em>×${c.n}</em>` : ''}${hot ? '<em class="h">Hot</em>' : ''}</${tag}>`;
+    return `<${tag} class="cd ${c.tier} ${c.team ? 'team' : ''} ${hot ? 'hot' : ''} ${o.cls || ''}" style="--c:#${/^[0-9a-f]{6}$/i.test(c.c) ? c.c : '555555'}" ${o.act ? `data-a="${o.act}" data-k="${esc(k)}" ${o.attr || ''} aria-label="${esc(c.nm)}, ${C.NAMES[c.tier]}, rated ${C.ovr(c, NOW())}${hot ? ', hot' : ''}"` : ''}><span class="ct"><b>${C.ovr(c, NOW())}</b><i>${esc(c.pos)}</i></span><span class="cp ${face ? '' : 'nf'}">${badge(c)}${face}</span><span class="cn">${esc(c.team ? c.nm : c.sh.replace(/^\S+\.\s*/, ''))}</span><span class="cl">${esc(c.team ? `${c.w}-${c.l} reading them` : o.mini ? c.ab : c.cf ? `${c.ab} ${c.cf}` : C.POOLS[c.lg] ? c.ab : `${c.ab} ${lgName(c.lg)}`)}</span>${c.n > 1 ? `<em>×${c.n}</em>` : ''}${hot ? '<em class="h">Hot</em>' : ''}</${tag}>`;
   }
 
   /* ---------- squad ---------- */
+  const kindName = (k, sp) => ({ team: 'teammate', college: 'same-college', country: 'same-country', group: 'same-' + C.groupWord(sp) })[k];
+  function field(sp) {
+    const F = Field.FORM[sp], spots = Field.spots(sp), at = seatsOf(sp), ch = C.chemistry(sp, at), H = F.ratio * 100, bench = spots.length - 1;
+    const top = l => l.kinds[0] || 'no', order = ['no', 'group', 'country', 'college', 'team'];
+    const line = l => { const a = spots[l.i], b = spots[l.j]; return `<line class="${top(l)}" x1="${a.x}" y1="${a.y * F.ratio}" x2="${b.x}" y2="${b.y * F.ratio}"/>`; };
+    const one = i => (at[i] ? card(at[i], { mini: 1, act: 'cspot', attr: `data-i="${i}"` }) : `<button class="cd open" data-a="cspot" data-i="${i}" aria-label="Add a card at ${esc(spotName(spots[i]))}"><b>+</b><span>${esc(spots[i].name)}</span></button>`);
+    return `<div class="fd ${sp}" style="--h:${F.ratio};--w:${F.card}%"><svg viewBox="0 0 100 ${H}" aria-hidden="true"><g class="tf">${Field.turf(sp)}</g><g class="ln">${ch.links.filter(l => l.j !== bench).sort((a, b) => order.indexOf(top(a)) - order.indexOf(top(b))).map(line).join('')}</g></svg>${spots.slice(0, bench).map((s, i) => `<div class="sp" style="left:${s.x}%;top:${s.y}%">${one(i)}</div>`).join('')}</div>
+<div class="side"><div class="sp">${at[bench] ? one(bench) : `<button class="cd open" data-a="cspot" data-i="${bench}" aria-label="Add a team card"><b>+</b><span>Team</span></button>`}</div><div class="lgd">${C.kindsFor(sp).map(k => `<p><i class="${k}"></i><span><b>${ch.n[k]}</b> ${kindName(k, sp)} ${ch.n[k] === 1 ? 'link' : 'links'}, ${C.LINKS[k]}% each</span></p>`).join('')}</div></div>`;
+  }
   function viewSquad() {
-    const sq = squad().map(k => K().own[k]), ch = C.chemistry(sq), all = mine().length, w = C.waiting(S()), n = w.bronze + w.silver + w.gold;
-    if (!all) return `<div class="empty"><b>No ${spName(sport())} cards yet</b>${n ? `You have ${plural(n, 'pack')} to open in any sport.` : 'Open a pack to start.'} Cards earn coins when their player has a big game.<div class="btns" style="justify-content:center"><button class="btn" data-a="cv" data-v="packs">Go to packs</button></div></div>`;
-    let h = `<div class="kp">${[[sq.length ? Math.round(sq.reduce((s, c) => s + C.ovr(c, NOW()), 0) / sq.length) : '–', 'Squad rating'], ['+' + ch.boost + '%', 'Chemistry'], [nice(mine().reduce((s, c) => s + (c.coins || 0), 0)), 'Coins earned']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>
-<div class="cg sq">${Array.from({ length: C.SQUAD }, (_, i) => (sq[i] ? card(sq[i], { act: 'copen' }) : `<button class="cd open" data-a="cadd"><span>Add a card</span></button>`)).join('')}</div>
-<p class="soft small">${ch.team ? plural(ch.team, 'teammate link') + ' at 20% each. ' : 'Teammates add 20% each. '}${{ cfb: 'conference', cbb: 'conference', soccer: 'league' }[sport()] ? (ch.league ? plural(ch.league, { soccer: 'league link' }[sport()] || 'conference link') + ' at 5% each. ' : `The same ${sport() === 'soccer' ? 'league' : 'conference'} adds 5%. `) : ''}Squad cards earn double, plus chemistry. <button class="lk" data-a="crules">How cards earn</button></p>`;
+    const at = seatsOf(sport()), sq = at.filter(Boolean), ch = C.chemistry(sport(), at), all = mine().length, w = C.waiting(S()), n = w.bronze + w.silver + w.gold, st = C.startersLeft(K(), sport());
+    if (!all) return `<div class="empty"><b>No ${spName(sport())} cards yet</b>${st ? `You have ${plural(st, 'free Silver pack')} that will fill every spot on this team.` : n ? `You have ${plural(n, 'pack')} to open in any sport.` : 'Open a pack to start.'} Cards earn coins when their player has a big game.<div class="btns" style="justify-content:center">${st ? '<button class="btn" data-a="cstart">Open a starter pack</button>' : '<button class="btn" data-a="cv" data-v="packs">Go to packs</button>'}</div></div>`;
+    let h = `<div class="kp">${[[sq.length ? Math.round(sq.reduce((s, c) => s + C.ovr(c, NOW()), 0) / sq.length) : '–', 'Squad rating'], ['+' + ch.boost + '%', 'Chemistry'], [nice(mine().reduce((s, c) => s + (c.coins || 0), 0)), 'Coins earned']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>${st ? `<div class="banner" style="margin:var(--gap) 0 0"><span>${plural(st, 'free starter pack')} left</span><button data-a="cstart" ${ui.opening ? 'disabled' : ''}>${ui.opening ? 'Opening' : 'Open'}</button></div>` : ''}${field(sport())}
+<div class="btns"><button class="btn alt" data-a="cbest">Best rated squad</button></div><p class="soft small" style="margin-top:8px">Tap a spot to add, swap or move a card. Squad cards earn double, plus chemistry. <button class="lk" data-a="crules">How cards earn</button></p>`;
     const past = K().log.filter(x => x.lg && C.poolOf(x.lg) === sport()), log = past.slice(0, ui.cmore || 12);
     h += `<h2>Big games</h2>${log.length ? `<div class="rows two">${log.map(x => `<div class="pl"><span class="n"><b>${esc(x.nm)}</b>${x.m ? ' <i class="qn">Hot for a week</i>' : ''}<small>${esc(x.line)}</small><small>${dateShort(x.day + 'T12:00:00')}, ${x.fp.toFixed(1)} against a usual ${x.avg.toFixed(1)}</small></span><b class="w">+${x.coins}</b></div>`).join('')}</div>${past.length > log.length ? '<div class="btns"><button class="btn alt" data-a="cmore">Show more</button></div>' : ''}` : '<div class="card soft">Nothing yet. When one of your players has a big game, the coins show up here.</div>'}`;
     return h;
@@ -35,7 +46,7 @@ const CardsUI = kit => {
     let h = '';
     const tile = (t, act, label, on) => `<div class="pk ${t}"><div class="pt"><b>${C.NAMES[t]}</b><span>${plural(C.PACKS[t].n, 'card')}</span></div><p class="soft small">${C.PACKS[t].sure ? `At least one ${C.NAMES[T[C.PACKS[t].sure]]}${C.PACKS[t].sure < 4 ? ' or better' : ''}` : 'Mostly Bronze'}</p><button class="btn ${on ? '' : 'alt'}" data-a="${act}" data-t="${t}" ${ui.opening || !on ? 'disabled' : ''}>${ui.opening === act + t ? 'Opening' : label}</button></div>`;
     const free = ['gold', 'silver', 'bronze'].filter(t => w[t]);
-    h += `<p class="soft" style="margin:4px 0 0">${{ cfb: 'Every pack opened here has CFB players from the SEC, Big Ten, Big 12, ACC, Pac-12 and Notre Dame.', cbb: 'Every pack opened here has CBB players from the SEC, Big Ten, Big 12, ACC and Big East.', soccer: 'Every pack opened here has players from the Premier League, La Liga, Serie A and MLS.' }[sport()] || `Every pack opened here has only ${spName(sport())} players.`}</p><h2 style="margin-top:16px">Earned</h2>${free.length ? `<div class="gg">${free.map(t => tile(t, 'cfree', `Open, ${w[t]} left`, true)).join('')}</div>` : ''}<p class="soft small" style="margin-top:8px">A winning Lock earns a Gold pack and a winning Strong pick earns a Silver. Every third Lean win earns a Bronze, and you need ${e.toNext} more. Use them in any sport.</p>`;
+    h += `<p class="soft" style="margin:4px 0 0">${{ cfb: 'Every pack opened here has CFB players from the SEC, Big Ten, Big 12, ACC, Pac-12 and Notre Dame.', cbb: 'Every pack opened here has CBB players from the SEC, Big Ten, Big 12, ACC and Big East.', soccer: 'Every pack opened here has players from the Premier League, La Liga, Serie A and MLS.' }[sport()] || `Every pack opened here has only ${spName(sport())} players.`}</p>${C.startersLeft(K(), sport()) ? `<div class="card" style="margin:12px 0 0;display:flex;justify-content:space-between;align-items:center;gap:12px"><span><b>${plural(C.startersLeft(K(), sport()), 'free Silver starter pack')}</b><br><span class="soft small">Together they fill every spot on your ${spName(sport())} team.</span></span><button class="btn" data-a="cstart" ${ui.opening ? 'disabled' : ''}>${ui.opening === 'cstart' ? 'Opening' : 'Open'}</button></div>` : ''}<h2 style="margin-top:16px">Earned</h2>${free.length ? `<div class="gg">${free.map(t => tile(t, 'cfree', `Open, ${w[t]} left`, true)).join('')}</div>` : ''}<p class="soft small" style="margin-top:8px">A winning Lock earns a Gold pack and a winning Strong pick earns a Silver. Every third Lean win earns a Bronze, and you need ${e.toNext} more. Use them in any sport.</p>`;
     h += `<h2>Shop</h2><div class="gg">${T.map(t => tile(t, 'cbuy', nice(C.PACKS[t].cost) + ' coins', coins >= C.PACKS[t].cost)).join('')}</div><p class="soft small" style="margin-top:8px">You have ${nice(coins)} coins. Packs only cost coins you earn here, never money. <button class="lk" data-a="codds">See the odds</button></p>`;
     return h;
   }
@@ -52,7 +63,7 @@ const CardsUI = kit => {
     let h = '<h1>Cards</h1>';
     if (S().sample) return h + kit.sampleBar() + '<div class="empty"><b>Cards are off in the sample season</b>Exit it to open packs.</div>';
     if (window.SNAPSHOT) return h + '<div class="empty">Cards need the live site.</div>';
-    const w = C.waiting(S()), n = w.bronze + w.silver + w.gold;
+    const w = C.waiting(S()), n = w.bronze + w.silver + w.gold + C.startersLeft(K(), sport());
     const count = {}; Object.values(K().own).forEach(c => { count[C.poolOf(c.lg)] = (count[C.poolOf(c.lg)] || 0) + c.n; });
     h += `<div class="x-row lgs" role="group" aria-label="Sport" style="margin-bottom:12px">${Object.keys(C.POOLS).map(x => `<button data-a="csport" data-v="${x}" aria-pressed="${x === sport()}">${spName(x)}${count[x] ? `<span>${count[x]}</span>` : ''}</button>`).join('')}</div>`;
     return h + seg('cv', ui.cv, [['squad', 'Squad'], ['packs', 'Packs' + (n ? ' ' + n : '')], ['all', 'Collection']]) + { squad: viewSquad, packs: viewPacks, all: viewAll }[ui.cv]();
@@ -68,17 +79,40 @@ const CardsUI = kit => {
   }
   async function open(type, free) {
     if (ui.opening) return; ui.opening = (free ? 'cfree' : 'cbuy') + type; draw(); const s = S(), sp = sport();
-    const p = await pool(sp); ui.opening = false;
+    const p = await pool(sp);
+    if (S() !== s || !p) ui.opening = false;
     if (S() !== s) return draw();
     if (!p) { draw(); return toast(`Couldn't load ${spName(sp)} players. Try again.`); }
     /* Check again: the coins or the pack may have gone while the players loaded. */
-    if (free ? !C.waiting(s)[type] : kit.derived().coins < C.PACKS[type].cost) return draw();
-    const got = C.draw(type, p, Math.random), at = new Date().toISOString();
+    const got = p && (await withBio(C.draw(type, p, Math.random))); ui.opening = false;
+    if (S() !== s || (free ? !C.waiting(s)[type] : kit.derived().coins < C.PACKS[type].cost)) return draw();
+    const at = new Date().toISOString();
     if (free) K().opened[type] = (K().opened[type] || 0) + 1; else K().spent += C.PACKS[type].cost;
     const fresh = got.map(x => C.add(K().own, x, at)); commit(); reveal(`${spName(sp)} ${C.PACKS[type].name}`, got, fresh);
   }
-  function reveal(title, got, fresh) {
-    modal(`<h2>${esc(title)}</h2><p class="soft small">Tap a card to turn it over.</p><div class="cg rv">${got.map((p, i) => `<button class="fl" data-a="cflip" aria-label="Turn over card ${i + 1}"><span class="bk ${p.tier}"></span>${card({ ...p, n: 1, coins: 0 })}<span class="nw">${fresh[i] ? 'New' : 'Extra copy'}</span></button>`).join('')}</div><div class="btns"><button class="btn" data-a="cshow">Turn over all</button><button class="btn alt" data-a="close">Done</button></div>`);
+  /* Free packs, once per sport. The cards go straight onto the field, so the team ends up complete. */
+  async function starter() {
+    const s = S(), sp = sport(); if (ui.opening || !C.startersLeft(K(), sp)) return;
+    ui.opening = 'cstart'; close(); draw();
+    const p = await pool(sp), no = K().starters[sp] || 0, got = p && S() === s ? await withBio(C.drawStarter(sp, no, p, K().own, Math.random)) : null; ui.opening = false;
+    if (S() !== s) return draw();
+    if (!got || !got.length) { draw(); return toast(`Couldn't load ${spName(sp)} players. Try again.`); }
+    const at = new Date().toISOString(); K().starters[sp] = no + 1;
+    const fresh = got.map(x => C.add(K().own, x, at)); setSeats(sp, Field.seat(sp, seatsOf(sp).filter(Boolean).concat(got.map(x => K().own[C.key(x)])))); ui.cv = 'squad'; commit();
+    reveal(`${spName(sp)} starter pack ${no + 1} of ${C.starterCount(sp)}`, got, fresh, C.startersLeft(K(), sp) ? '<button class="btn alt" data-a="cstart">Open the next one</button>' : '');
+  }
+  /* Looks up college and country for chemistry. A pack still opens if this fails; it is tried again later. */
+  async function withBio(list) {
+    await Promise.all(list.map(p => Players.bio(p.lg, p.tid).then(b => { Object.assign(p, b[p.id] || { col: '', nat: '' }, { bio: 1 }); }, () => {})));
+    return list;
+  }
+  async function fillBios(s) {
+    const need = Object.values(s.cards.own).filter(c => !c.team && !c.bio), teams = [...new Set(need.map(c => c.lg + ':' + c.tid))].slice(0, 16);
+    for (let i = 0; i < teams.length; i += 4) await withBio(need.filter(c => teams.slice(i, i + 4).includes(c.lg + ':' + c.tid)));
+    if (teams.length && S() === s) commit();
+  }
+  function reveal(title, got, fresh, more = '') {
+    modal(`<h2>${esc(title)}</h2><p class="soft small">Tap a card to turn it over.</p><div class="cg rv">${got.map((p, i) => `<button class="fl" data-a="cflip" aria-label="Turn over card ${i + 1}"><span class="bk ${p.tier}"></span>${card({ ...p, n: 1, coins: 0 })}<span class="nw">${fresh[i] ? 'New' : 'Extra copy'}</span></button>`).join('')}</div><div class="btns"><button class="btn" data-a="cshow">Turn over all</button>${more}<button class="btn alt" data-a="close">Done</button></div>`);
     ui.best = got[got.length - 1].tier;
   }
   const flip = b => { b.classList.add('up'); const c = b.querySelector('.cd'); b.setAttribute('aria-label', c.innerText.replace(/\s+/g, ' ')); if (c.classList.contains('icon') || c.classList.contains('elite')) setTimeout(kit.burst, 250); };
@@ -92,7 +126,14 @@ const CardsUI = kit => {
   }
   const redraw = () => { const s = document.querySelector('.sheet'), y = s ? s.scrollTop : 0; tradeSheet(); document.querySelector('.sheet').scrollTop = y; };
 
+  /* The squad after a card goes into spot i. A card already on the field trades places; null if the other can't play there. */
+  function moved(sp, at, i, c) {
+    const t = at.slice(), from = t.indexOf(c);
+    if (from >= 0) { if (t[i] && !Field.fits(Field.spots(sp)[from], t[i])) return null; t[from] = t[i]; }
+    t[i] = c; return t;
+  }
   const act = {
+    cstart() { starter(); },
     csport(d) { K().sport = d.v; ui.clg = ''; ui.cmore = 0; save(); draw(); },
     cv(d) { ui.cv = d.v; ui.cmore = 0; draw(); scrollTo(0, 0); },
     cmore() { ui.cmore = (ui.cmore || (ui.cv === 'all' ? 60 : 12)) + 60; draw(); },
@@ -100,18 +141,25 @@ const CardsUI = kit => {
     cshow() { document.querySelectorAll('.fl:not(.up)').forEach((b, i) => setTimeout(() => flip(b), i * 220)); },
     copen(d) {
       const c = K().own[d.k]; if (!c) return; const on = squadOf(C.poolOf(c.lg)).includes(d.k), hot = C.isHot(c, NOW());
-      modal(`<h2>${esc(c.nm)}</h2><div class="cbig">${card({ ...c, n: 1 })}<div class="rows">${[['Tier', c.team ? 'Team card' : C.NAMES[c.tier]], c.cf ? ['Conference', c.cf] : ['League', lgName(c.lg)], c.team ? ['Your record', `${c.w}-${c.l}`] : ['Usual score', c.avg.toFixed(1)], c.team ? null : ['Copies', c.n], c.team ? null : ['Coins earned', nice(c.coins || 0)], ['Since', dateShort(c.at)]].filter(Boolean).map(x => `<div><span class="soft">${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>${hot ? `<p class="small" style="margin-top:10px">Hot until ${dateShort(c.hot)}: rated ${C.HOT_UP} higher and earning 50% more.</p>` : ''}${c.team ? `<p class="small" style="margin-top:10px">You read this team well. In your squad it links as a teammate to all of its players.</p>` : ''}<div class="btns"><button class="btn" data-a="csq" data-k="${esc(d.k)}">${on ? 'Take out of squad' : 'Put in squad'}</button></div>`);
+      modal(`<h2>${esc(c.nm)}</h2><div class="cbig">${card({ ...c, n: 1 })}<div class="rows">${[['Tier', c.team ? 'Team card' : C.NAMES[c.tier]], c.cf ? ['Conference', c.cf] : ['League', lgName(c.lg)], c.team ? ['Your record', `${c.w}-${c.l}`] : ['Usual score', c.avg.toFixed(1)], C.group(c) && C.groupWord(sport()) === 'division' ? ['Division', C.group(c)] : null, c.col && C.college(c) ? ['College', c.col] : null, c.nat ? ['Country', c.nat] : null, c.team ? null : ['Copies', c.n], c.team ? null : ['Coins earned', nice(c.coins || 0)], ['Since', dateShort(c.at)]].filter(Boolean).map(x => `<div><span class="soft">${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>${hot ? `<p class="small" style="margin-top:10px">Hot until ${dateShort(c.hot)}: rated ${C.HOT_UP} higher and earning 50% more.</p>` : ''}${c.team ? `<p class="small" style="margin-top:10px">You read this team well. On the sideline it links as a teammate to all of its players.</p>` : ''}<div class="btns"><button class="btn" data-a="csq" data-k="${esc(d.k)}">${on ? 'Take out of squad' : 'Put in squad'}</button>${on ? `<button class="btn alt" data-a="cswapin" data-i="${seatsOf(sport()).findIndex(x => x && C.key(x) === d.k)}">Swap or move</button>` : ''}</div>`);
     },
     csq(d) {
-      const sp = C.poolOf(K().own[d.k].lg), sq = (K().squads[sp] = squadOf(sp)), i = sq.indexOf(d.k);
-      if (i >= 0) sq.splice(i, 1); else if (sq.length >= C.SQUAD) return toast('Your squad is full. Take a card out first.'); else sq.push(d.k);
-      close(); commit(); if (i < 0) toast('Added to your squad');
+      const c = K().own[d.k], sp = C.poolOf(c.lg), at = seatsOf(sp), i = at.indexOf(c);
+      if (i >= 0) { at[i] = null; setSeats(sp, at); close(); return commit(); }
+      const open = Field.spots(sp).findIndex((s, j) => !at[j] && Field.fits(s, c)); let next = null;
+      if (open >= 0) { at[open] = c; next = at; } else { const t = Field.seat(sp, at.filter(Boolean).concat(c)); if (t.filter(Boolean).length > at.filter(Boolean).length) next = t; }
+      if (!next) { const j = Field.spots(sp).findIndex(s => Field.fits(s, c)); return toast(j < 0 ? `No spot for a ${c.pos} in this squad` : `Every spot for ${c.team ? 'a team card' : /^[AFHMLRS]/.test(c.pos) && !/^(F|M|LB|RB)$/.test(c.pos) ? 'an ' + c.pos : 'a ' + c.pos} is taken. Tap one on the field to swap.`); }
+      setSeats(sp, next); close(); commit(); toast('Added to your squad');
     },
-    cadd() {
-      const sq = squad(), now = sq.map(k => K().own[k]), was = C.chemistry(now).boost, list = mine().map(C.key).filter(k => !sq.includes(k)).map(k => [k, C.chemistry(now.concat(K().own[k])).boost - was]).sort((a, b) => b[1] - a[1] || best(K().own[a[0]], K().own[b[0]])).slice(0, 60);
-      if (!list.length) { ui.cv = 'packs'; return draw(); }
-      modal(`<h2>Add to your squad</h2><p class="soft small" style="margin-bottom:12px">Best chemistry first.</p><div class="cg">${list.map(([k, up]) => `<div>${card(K().own[k], { act: 'csq' })}<p class="small ${up ? 'w' : 'soft'}" style="text-align:center;margin-top:3px">+${up}%</p></div>`).join('')}</div>`);
+    cspot(d) { const c = seatsOf(sport())[+d.i]; if (c) act.copen({ k: C.key(c) }); else act.cswapin(d); },
+    /* Everyone who can play a spot, with what each would do to chemistry. */
+    cswapin(d) {
+      const sp = sport(), i = +d.i, spot = Field.spots(sp)[i], at = seatsOf(sp), here = at[i], was = C.chemistry(sp, at).boost;
+      const list = mine().filter(c => c !== here && Field.fits(spot, c) && moved(sp, at, i, c)).map(c => [c, C.chemistry(sp, moved(sp, at, i, c)).boost - was, at.includes(c)]).sort((a, b) => b[1] - a[1] || best(a[0], b[0])).slice(0, 60);
+      modal(`<h2>${esc(spot.team ? 'Team card' : spotName(spot))}</h2><p class="soft small" style="margin-bottom:12px">${list.length ? 'Best chemistry first, then rating.' : ''}</p>${list.length ? `<div class="cg">${list.map(([c, up, on]) => `<div>${card(c, { act: 'cput', attr: `data-i="${i}"` })}<p class="small ${up > 0 ? 'w' : up < 0 ? 'l' : 'soft'}" style="text-align:center;margin-top:3px">${up > 0 ? '+' + up + '%' : up < 0 ? '−' + -up + '%' : 'No change'}${on ? ', move' : ''}</p></div>`).join('')}</div>` : `<p class="empty">${spot.team ? 'Get 62% of your picks right in a team\'s games, over at least eight, to unlock its card.' : 'You don\'t have another card that can play here yet.'}</p>`}`);
     },
+    cput(d) { const sp = sport(), t = moved(sp, seatsOf(sp), +d.i, K().own[d.k]); if (t) { setSeats(sp, t); commit(); } close(); },
+    cbest() { const sp = sport(); setSeats(sp, Field.seat(sp, mine().sort(best))); commit(); toast('Best rated squad set'); },
     ctrade() { const n = T.slice(0, 4).find(t => { const s = C.spare(K().own, squad(), t, sport()); return s.extra.length + s.rest.length >= C.TRADE; }); ui.trade = { tier: n || 'bronze', keys: [] }; tradeSheet(); },
     ctt(d) { ui.trade = { tier: d.v, keys: [] }; tradeSheet(); },
     cpick(d) {
@@ -126,10 +174,11 @@ const CardsUI = kit => {
       if (S() !== s || !C.tradeOk(K().own, squad(), keys)) return close();
       if (!p) { redraw(); return toast("Couldn't load players. Your cards are safe."); }
       const next = T[T.indexOf(t.tier) + 1], x = p[next][Math.floor(Math.random() * p[next].length)];
+      await withBio([x]); if (S() !== s || !C.tradeOk(K().own, squad(), keys)) return close();
       C.take(K().own, keys); const fresh = C.add(K().own, x, new Date().toISOString()); ui.trade = null; commit(); reveal('Trade-in', [x], [fresh]);
     },
     codds() { modal(`<h2>Pack odds</h2><p class="soft small">Chance for each card. One card in most packs is guaranteed at the level shown in the shop.</p><div style="overflow-x:auto;margin-top:12px"><table class="tb"><tr><th>Pack</th>${T.map(t => `<th>${C.NAMES[t]}</th>`).join('')}</tr>${T.map(p => `<tr><td><b>${C.NAMES[p]}</b></td>${C.PACKS[p].odds.map(o => `<td>${o ? o + '%' : '–'}</td>`).join('')}</tr>`).join('')}</table></div>`); },
-    crules() { modal(`<h2>How cards earn</h2><p>A card pays when its player has a big game: at least 25 points and 30% better than their usual score, on the same scoring the lineup uses. Any score of 65 counts too. Doubling their usual score, with at least 45, is a monster game. That pays twice as much and makes the card hot for a week, with a rating ${C.HOT_UP} higher and 50% more coins.</p><div class="rows ladder" style="margin:14px 0">${T.slice().reverse().map(t => `<div><span>${C.NAMES[t]}</span><span>${C.payout({ tier: t, avg: 20 }, 30, {}).coins} coins, ${C.payout({ tier: t, avg: 20 }, 30, { squad: 1, boost: 0 }).coins} in your squad</span></div>`).join('')}</div><p>Only games that start after you got the card count. Get 62% of your picks right in a team's games, over at least eight, and you unlock a special card for that team.</p>`); },
+    crules() { modal(`<h2>How cards earn</h2><p>A card pays when its player has a big game: at least 25 points and 30% better than their usual score, on the same scoring the lineup uses. Any score of 65 counts too. Doubling their usual score, with at least 45, is a monster game. That pays twice as much and makes the card hot for a week, with a rating ${C.HOT_UP} higher and 50% more coins.</p><div class="rows ladder" style="margin:14px 0">${T.slice().reverse().map(t => `<div><span>${C.NAMES[t]}</span><span>${C.payout({ tier: t, avg: 20 }, 30, {}).coins} coins, ${C.payout({ tier: t, avg: 20 }, 30, { squad: 1, boost: 0 }).coins} in your squad</span></div>`).join('')}</div><p>Chemistry runs along the lines on the field, between players next to each other. ${C.kindsFor(sport()).map(k => `A ${kindName(k, sport())} link adds ${C.LINKS[k]}%.`).join(' ')} One line can carry more than one link, and the total tops out at 100%.${['nhl', 'soccer'].includes(sport()) ? '' : ' Two Americans do not count as a same-country link here, because most of these players are American.'}</p><p style="margin-top:10px">Only games that start after you got the card count. Get 62% of your picks right in a team's games, over at least eight, and you unlock a special card for that team.</p>`); },
   };
   document.addEventListener('click', e => { const b = e.target.closest('.fl'); if (b && !b.classList.contains('up')) flip(b); });
   act.cflip = () => {};
@@ -144,6 +193,7 @@ const CardsUI = kit => {
     if (!own.length || Date.now() - last < 300000) return;
     busy = true; last = Date.now();
     try {
+      await fillBios(s); if (S() !== s) return;
       const today = TODAY(), from = dayAdd(today, -7), jobs = [], paid = []; let moved = false;
       for (const x of Object.keys(k.days)) if (x.split('|')[1] < from) delete k.days[x];
       for (const g in k.played) if (k.played[g] < from) delete k.played[g];
@@ -162,7 +212,7 @@ const CardsUI = kit => {
             k.played[g.id] = d; moved = true;
             for (const c of cs) {
               const r = b.p[c.id], key = C.key(c); if (!r || !k.own[key]) continue;
-              const sq = squadOf(C.poolOf(c.lg)), on = sq.includes(key), pay = C.payout(c, r.fp, { hot: C.isHot(c, new Date(g.date)), squad: on, boost: on ? C.chemistry(sq.map(x => k.own[x]).filter(Boolean)).boost : 0 });
+              const sp = C.poolOf(c.lg), at = seatsOf(sp), on = at.includes(c), pay = C.payout(c, r.fp, { hot: C.isHot(c, new Date(g.date)), squad: on, boost: on ? C.chemistry(sp, at).boost : 0 });
               if (!pay.coins) continue;
               c.coins = (c.coins || 0) + pay.coins; k.earned += pay.coins; if (pay.monster) c.hot = new Date(+new Date(g.date) + C.HOT_DAYS * 864e5).toISOString();
               k.log.unshift({ day: d, lg, nm: c.nm, line: r.line, fp: r.fp, avg: c.avg, coins: pay.coins, m: pay.monster ? 1 : 0 }); paid.push([c, pay]);
@@ -186,6 +236,6 @@ const CardsUI = kit => {
     }
     if (moved) commit(); if (got) toast(`New team card: ${got.nm}`);
   }
-  const ready = () => { if (S().sample || window.SNAPSHOT) return 0; const w = C.waiting(S()); return w.bronze + w.silver + w.gold; };
+  const ready = () => { if (S().sample || window.SNAPSHOT) return 0; const w = C.waiting(S()); return w.bronze + w.silver + w.gold + Object.keys(C.POOLS).reduce((s, x) => s + C.startersLeft(K(), x), 0); };
   return { view, act, settle, ready };
 };
