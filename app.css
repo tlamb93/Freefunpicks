@@ -73,6 +73,7 @@ main{max-width:1240px;margin:0 auto;padding:0 var(--pad) 20px;outline:0}
 .mine{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;min-height:44px;padding:0 2px 0 3px;border-top:1px solid var(--rule);font-size:13px;font-weight:600;text-align:left;line-height:1.2}
 .mine b{white-space:nowrap}button.mine b{color:var(--main)}.mine.st{min-height:32px;padding-top:4px}
 .tm{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;font:700 9px/1 Archivo,sans-serif;color:#fff;background:var(--c);position:relative;overflow:hidden}
+.tm.pale{color:#161616}
 .tm.has{background:none;border-radius:0;color:transparent}.tm img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .dk .tm.has{background:#fff;border-radius:50%}.dk .tm.has img{padding:3px}
 .foot{font-size:13px;color:var(--soft);line-height:1.35}

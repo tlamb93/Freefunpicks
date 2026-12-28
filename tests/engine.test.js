@@ -52,3 +52,13 @@ t('reads the total from the odds feed', () => {
   global.Engine = E; const D = require('../js/data.js'), o = { overUnder: 50.5, total: { over: { close: { line: 'o50.5', odds: '-111' }, open: { line: 'o48.5' } }, under: { close: { line: 'u50.5', odds: '-108' } } } };
   a.deepEqual(D.total(o, 'nfl'), { line: 50.5, oo: -111, uo: -108, open: 48.5 }); a.equal(D.total({}, 'nfl'), null); a.equal(D.total({ overUnder: 44, total: { over: { close: { odds: 'OFF' } } } }, 'nfl').oo, -110);
 });
+t('soccer: goal lines, draws and extra time', () => {
+  global.Engine = E; const D = require('../js/data.js');
+  a.equal(E.grade('home', -0.5, 1, 1), 'L'); a.equal(E.grade('away', 0.5, 1, 1), 'W');
+  const side = (homeAway, id, score) => ({ homeAway, score, team: { id, shortDisplayName: 'T' + id, abbreviation: id } });
+  const goal = (id, displayValue, x) => ({ scoringPlay: true, team: { id }, clock: { displayValue }, ...x });
+  const ev = (name, h, w, details) => ({ id: 1, date: '2026-12-05T20:00Z', competitions: [{ status: { type: { name, state: 'post', completed: true } }, competitors: [side('home', '1', h), side('away', '2', w)], details }] });
+  let g = D.game(ev('STATUS_FINAL_AET', '3', '2', [goal('1', "12'"), goal('2', "90'+4'"), goal('1', "50'"), goal('2', "88'"), goal('1', "105'")]), 'mls'); a.deepEqual([g.hs, g.as, g.done], [2, 2, true]);
+  g = D.game(ev('STATUS_FINAL_PEN', '2', '2', [goal('1', "91'", { shootout: true })]), 'mls'); a.deepEqual([g.hs, g.as], [2, 2]);
+  a.equal(D.spread({ spread: 0.5 }, 'epl'), null); a.equal(E.teamThe('epl', 'Arsenal'), 'Arsenal');
+});

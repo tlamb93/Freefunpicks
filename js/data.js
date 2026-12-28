@@ -12,6 +12,7 @@ const Data = (() => {
     if (hl == null) hl = num(o.spread);
     if (hl == null) return null;
     if (!validOdds(ho) || !validOdds(ao)) {
+      if (Engine.LEAGUES[lg].soccer) return null;            // draws make a guess from the moneyline unreliable
       if (Engine.LEAGUES[lg].kind === 'big') { ho = ao = -110; }
       else {
         /* No price on the run or puck line: estimate one from the moneyline. */
@@ -31,14 +32,24 @@ const Data = (() => {
     let line = pts(at('over', 'close').line), oo = num(at('over', 'close').odds), uo = num(at('under', 'close').odds);
     if (line == null) line = num(o.overUnder);
     if (!line || line < 0) return null;
-    if (!validOdds(oo) || !validOdds(uo)) oo = uo = -110;
+    if (!validOdds(oo) || !validOdds(uo)) { if (Engine.LEAGUES[lg].soccer) return null; oo = uo = -110; }
     return { line, oo, uo, open: pts(at('over', 'open').line) };
   }
 
   function team(c, lg) {
-    const t = c.team, college = lg === 'cfb' || lg === 'cbb', rk = c.curatedRank && c.curatedRank.current;
+    const t = c.team, college = lg === 'cfb' || lg === 'cbb', soccer = Engine.LEAGUES[lg].soccer, rk = c.curatedRank && c.curatedRank.current;
     const rec = (c.records || []).find(r => r.type === 'total' || r.name === 'overall');
-    return { id: String(t.id), ab: t.abbreviation || '', nm: (college ? t.location : t.name) || t.shortDisplayName || t.displayName || '', full: t.displayName || '', c: /^[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '555555', logo: /^https:\/\/a\.espncdn\.com\//.test(t.logo || '') ? t.logo : '', rk: college && rk && rk <= 25 ? rk : 0, rec: rec ? rec.summary : '' };
+    return { id: String(t.id), ab: t.abbreviation || '', nm: (college ? t.location : soccer ? t.shortDisplayName : t.name) || t.shortDisplayName || t.displayName || '', full: t.displayName || '', c: /^[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '555555', logo: /^https:\/\/a\.espncdn\.com\//.test(t.logo || '') ? t.logo : '', rk: college && rk && rk <= 25 ? rk : 0, rec: rec ? rec.summary : '' };
+  }
+
+  /* Soccer bets settle on 90 minutes plus stoppage time, so take extra-time goals back off. */
+  function regulation(c, h, a, name) {
+    const n = { [h.team.id]: num(h.score), [a.team.id]: num(a.score) };
+    if (/AET|PEN|EXTRA|OVERTIME/.test(name)) for (const d of c.details || []) {
+      const min = parseInt((d.clock && d.clock.displayValue) || '', 10), id = d.team && d.team.id;
+      if (d.scoringPlay && !d.shootout && min > 90 && n[id] > 0) n[id]--;
+    }
+    return [n[h.team.id], n[a.team.id]];
   }
 
   function game(e, lg) {
@@ -46,8 +57,9 @@ const Data = (() => {
     const h = c.competitors.find(x => x.homeAway === 'home'), a = c.competitors.find(x => x.homeAway === 'away');
     if (!h || !a || !h.team || !a.team) return null;
     const st = (c.status || e.status).type, off = /POSTPONED|CANCELED|CANCELLED|FORFEIT|SUSPENDED|ABANDONED/.test(st.name);
+    const [hs, as] = Engine.LEAGUES[lg].soccer ? regulation(c, h, a, st.name) : [num(h.score), num(a.score)];
     return { id: String(e.id), lg, date: e.date, state: off ? 'off' : st.state, done: !!st.completed && !off, gone: /CANCEL|FORFEIT|ABANDON/.test(st.name), detail: st.shortDetail || '', tbd: c.timeValid === false,
-      home: team(h, lg), away: team(a, lg), hs: num(h.score), as: num(a.score), neutral: !!c.neutralSite, note: (c.notes && c.notes[0] && c.notes[0].headline) || '', tv: (c.broadcasts && c.broadcasts[0] && c.broadcasts[0].names && c.broadcasts[0].names[0]) || '',
+      home: team(h, lg), away: team(a, lg), hs, as, neutral: !!c.neutralSite, note: (c.notes && c.notes[0] && c.notes[0].headline) || '', tv: (c.broadcasts && c.broadcasts[0] && c.broadcasts[0].names && c.broadcasts[0].names[0]) || '',
       line: spread((c.odds || []).find(Boolean), lg), total: total((c.odds || []).find(Boolean), lg) };
   }
 

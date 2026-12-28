@@ -2,7 +2,7 @@
 
 Live at https://tlamb93.github.io/Freefunpicks/
 
-A pick'em game against the spread and the over/under for the NFL, college football, NBA, college basketball, NHL and MLB. Points, levels, ranks and unlockable themes. No money.
+A pick'em game against the spread and the over/under for the NFL, college football, NBA, college basketball, NHL, MLB, Premier League, Serie A, La Liga and MLS. Points, levels, ranks and unlockable themes. No money.
 
 - Plain HTML, CSS and JavaScript. No build step, no server, no accounts.
 - Lines and scores load in the browser from ESPN's public scoreboard feed.

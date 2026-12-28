@@ -14,6 +14,10 @@
     cbb: { name: 'CBB', path: 'basketball/mens-college-basketball', q: 'groups=50&limit=400', kind: 'big' },
     nhl: { name: 'NHL', path: 'hockey/nhl', kind: 'small', spread: 'puck line' },
     mlb: { name: 'MLB', path: 'baseball/mlb', kind: 'small', spread: 'run line' },
+    epl: { name: 'EPL', path: 'soccer/eng.1', kind: 'small', soccer: 1 },
+    seriea: { name: 'Serie A', path: 'soccer/ita.1', kind: 'small', soccer: 1 },
+    laliga: { name: 'La Liga', path: 'soccer/esp.1', kind: 'small', soccer: 1 },
+    mls: { name: 'MLS', path: 'soccer/usa.1', kind: 'small', soccer: 1 },
   };
   const CONF = { 1: { name: 'Lean', max: Infinity }, 2: { name: 'Strong', max: 3 }, 3: { name: 'Lock', max: 1 } };
 
@@ -153,7 +157,7 @@
     return o;
   };
   const SIZES = [[3, '3 or less'], [6.5, '3.5 to 6.5'], [10, '7 to 10'], [17, '10.5 to 17'], [999, 'over 17']];
-  const HIGH = { nfl: 45, cfb: 52, nba: 230, cbb: 145, nhl: 6.5, mlb: 8.5 };      // where a total starts to count as high
+  const HIGH = { nfl: 45, cfb: 52, nba: 230, cbb: 145, nhl: 6.5, mlb: 8.5, epl: 3, seriea: 3, laliga: 3, mls: 3 };      // where a total starts to count as high
   const sizeOf = l => SIZES.find(s => Math.abs(l) <= s[0])[1];
 
   /* Each trait: d = dimension, v = value, t = short label, s = how it reads in a sentence. */
@@ -161,7 +165,7 @@
     if (p._t && p._tp === (prev ? prev.res : 0)) return p._t;
 const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     const t = [
-      { d: 'League', v: p.lg, t: L.name, s: 'in ' + ({ cfb: 'college football', cbb: 'college basketball' }[p.lg] || 'the ' + L.name) },
+      { d: 'League', v: p.lg, t: L.name, s: 'in ' + ({ cfb: 'college football', cbb: 'college basketball', epl: 'the Premier League', seriea: 'Serie A', laliga: 'La Liga', mls: 'MLS' }[p.lg] || 'the ' + L.name) },
       { d: 'Bet type', v: tot ? 't' : 's', t: tot ? 'Totals' : 'Spreads', s: tot ? 'on totals' : 'on spreads' },
       { d: 'Day', v: et.weekday, t: et.weekday, s: 'on ' + et.weekday + 's' },
       { d: 'Start time', v: h < 15 ? 'early' : h < 19 ? 'late' : h < 22 ? 'night' : 'west', t: h < 15 ? 'Before 3 PM ET' : h < 19 ? '3 to 7 PM ET' : h < 22 ? '7 to 10 PM ET' : 'After 10 PM ET', s: h < 15 ? 'in early games' : h < 19 ? 'in late-afternoon games' : h < 22 ? 'in prime-time games' : 'in late-night games' },
@@ -194,7 +198,7 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     p._t = t; p._tp = prev ? prev.res : 0;
     return t;
   }
-  const teamThe = (lg, nm) => (lg === 'cfb' || lg === 'cbb' ? nm : 'the ' + nm);
+  const teamThe = (lg, nm) => (lg === 'cfb' || lg === 'cbb' || LEAGUES[lg].soccer ? nm : 'the ' + nm);
 
   function withTraits(picks) {
     const done = picks.filter(settled).sort(byTime);
@@ -325,9 +329,9 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
       perfect: Math.max(0, ...Object.values(perDay).filter(x => x.every(p => p.res === 'W')).map(x => x.length)),
       dogs: sw.filter(p => p.line > 0).length, bigdog: sw.filter(p => p.line >= 14).length, favs: sw.filter(p => p.line < 0).length, overs: wins.filter(p => p.side === 'over').length, unders: wins.filter(p => p.side === 'under').length,
       locks: wins.filter(p => p.conf === 3).length, plus: wins.filter(p => p.odds >= 150).length,
-      hook: wins.filter(p => m(p) === 0.5).length, beat: done.filter(p => m(p) === -0.5).length, blow: wins.filter(p => m(p) >= 20).length, push: rec.p,
+      hook: wins.filter(p => m(p) === 0.5 && !LEAGUES[p.lg].soccer).length, beat: done.filter(p => m(p) === -0.5 && !LEAGUES[p.lg].soccer).length, blow: wins.filter(p => m(p) >= 20).length, push: rec.p,
       combos: r.comboWins, combo: r.bestCombo, lg: lw, team: Math.max(0, ...T.map(t => t.recOn.w)), fade: Math.max(0, ...T.map(t => t.recVs.w)),
-      claims: Object.keys(state.claims || {}).filter(k => k[0] === 'q').length, units: rec.units, lgAll: Math.min(...Object.keys(LEAGUES).map(lw)),
+      claims: Object.keys(state.claims || {}).filter(k => k[0] === 'q').length, units: rec.units, lgAll: Math.min(...['nfl', 'cfb', 'nba', 'cbb', 'nhl', 'mlb'].map(lw)), soccer: wins.filter(p => LEAGUES[p.lg].soccer).length,
       sharp: rec.d >= 100 ? rec.pct : 0, beatHouse: rec.d >= 50 && rivals(done)[0].id === 'you' ? 1 : 0,
     };
   }
@@ -362,14 +366,17 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     A('push', 'Dead even', 'Push a pick', f => f.push, 1, 25),
     A('combo1', 'Linked up', 'Hit a combo', f => f.combos, 1, 75),
     A('combo4', 'Four for four', 'Hit a combo with 4 or more legs', f => (f.combo >= 4 ? 1 : 0), 1, 300),
-    A('six', 'All six leagues', 'Settle a pick in all six leagues', f => f.leagues, 6, 200),
-    A('six10', 'Six-league master', 'Win 10 picks in every league', f => f.lgAll, 10, 600),
+    A('six', 'Six leagues', 'Settle a pick in 6 different leagues', f => f.leagues, 6, 200),
+    A('six10', 'Six-league master', 'Win 10 picks each in the NFL, CFB, NBA, CBB, NHL and MLB', f => f.lgAll, 10, 600),
     A('nfl', 'NFL regular', 'Win 25 NFL picks', f => f.lg('nfl'), 25, 150),
     A('cfb', 'CFB regular', 'Win 25 CFB picks', f => f.lg('cfb'), 25, 150),
     A('nba', 'NBA regular', 'Win 25 NBA picks', f => f.lg('nba'), 25, 150),
     A('cbb', 'CBB regular', 'Win 25 CBB picks', f => f.lg('cbb'), 25, 150),
     A('nhl', 'NHL regular', 'Win 25 NHL picks', f => f.lg('nhl'), 25, 150),
     A('mlb', 'MLB regular', 'Win 25 MLB picks', f => f.lg('mlb'), 25, 150),
+    A('soc10', 'First eleven', 'Win 10 soccer picks', f => f.soccer, 10, 75),
+    A('soc50', 'World class', 'Win 50 soccer picks', f => f.soccer, 50, 300),
+    A('all10', 'Every league', 'Settle a pick in all 10 leagues', f => f.leagues, 10, 400),
     A('team5', 'Home cooking', 'Win 5 picks backing one team', f => f.team, 5, 100),
     A('fade5', 'Good riddance', 'Win 5 picks against one team', f => f.fade, 5, 100),
     A('quest20', 'On task', 'Finish 20 quests', f => f.claims, 20, 200),
