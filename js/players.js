@@ -90,6 +90,23 @@ const Players = (() => {
     try { const r = await fetch(HOST + u, { signal: ctl.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); } finally { clearTimeout(t); }
   }
   const mem = {};
+  /* Between MLS seasons the plain roster has no stats, so ask for the latest season that does. */
+  async function roster(lg, path, tid) {
+    const y = new Date().getFullYear();
+    for (const q of lg === 'mls' ? ['', '?season=' + y, '?season=' + (y - 1)] : ['']) { const l = fromRoster(lg, await json(`site/v2/sports/${path}/teams/${tid}/roster${q}`)); if (l.length) return l; }
+    return [];
+  }
+  /* Team colors and logos, by id. */
+  function teams(lg) {
+    const key = 'teams.' + lg;
+    if (!mem[key]) (mem[key] = json(`site/v2/sports/${Engine.LEAGUES[lg].path}/teams?limit=1000`).then(d => Object.fromEntries(d.sports[0].leagues[0].teams.map(({ team: t }) => [String(t.id), { ab: t.abbreviation || '', nm: t.displayName || '', c: /^[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '555555', logo: ((t.logos || [])[0] || {}).href || '' }])))).catch(() => { delete mem[key]; });
+    return mem[key];
+  }
+  /* Everyone in a league, with team colors. */
+  async function league(lg) {
+    const T = await teams(lg), list = Engine.LEAGUES[lg].soccer ? (await Promise.all(Object.keys(T).map(t => season(lg, t)))).flat() : await season(lg);
+    return list.filter(p => T[p.tid]).map(p => ({ ...p, ...T[p.tid], nm: p.nm }));
+  }
   /* Season averages for a league, kept for half a day. Soccer loads by team.
      Session storage, so this never competes with the picks for space. */
   function season(lg, tid) {
@@ -97,7 +114,7 @@ const Players = (() => {
     if (mem[key]) return mem[key];
     try { const c = JSON.parse(sessionStorage.getItem(key)); if (c && Date.now() - c.at < DAY / 2 && c.list.length) return (mem[key] = Promise.resolve(c.list)); } catch (e) {}
     const path = Engine.LEAGUES[lg].path;
-    const job = (tid ? json(`site/v2/sports/${path}/teams/${tid}/roster`).then(d => fromRoster(lg, d))
+    const job = (tid ? roster(lg, path, tid)
       : Promise.all([Promise.all(QUERIES[lg].map(q => json(`common/v3/sports/${path}/statistics/byathlete?isqualified=false&${q}`))), ['nba', 'nfl', 'nhl', 'mlb'].includes(lg) ? json(`site/v2/sports/${path}/injuries`).then(injuries, () => ({})) : {}])
         .then(([pages, hurt]) => fromSeason(lg, pages).map(p => (p.id in hurt ? { ...p, st: hurt[p.id] } : p))))
       .then(list => { list = list.map(p => { const { s, ...q } = p; return q; }); try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), list })); } catch (e) {} return list; });
@@ -135,6 +152,6 @@ const Players = (() => {
   }
   const face = p => (p.img ? `https://a.espncdn.com/i/headshots/${{ nba: 'nba', nfl: 'nfl', nhl: 'nhl', mlb: 'mlb', cfb: 'college-football', cbb: 'mens-college-basketball' }[p.lg] || 'soccer'}/players/full/${encodeURIComponent(p.id)}.png` : '');
   const reset = () => { for (const k in mem) delete mem[k]; for (const k in boxes) delete boxes[k]; };
-  return { reset, family, RULES, SCALE, score, season, boxScore, box, fromSeason, fromRoster, injuries, face };
+  return { reset, family, RULES, SCALE, score, season, league, boxScore, box, fromSeason, fromRoster, injuries, face };
 })();
 if (typeof module === 'object') module.exports = Players;
