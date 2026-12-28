@@ -38,3 +38,11 @@ test('player stats join across pages and score the same way as box scores', () =
   assert.equal(p.gp, 2); assert.ok(Math.abs(p.avg * 2 - box[7].fp) < 0.2);
   assert.deepEqual(P.injuries({ injuries: [{ injuries: [{ status: 'Out', athlete: { links: [{ href: 'https://www.espn.com/nba/player/_/id/12/x' }] } }, { status: 'Active', athlete: { links: [{ href: 'https://www.espn.com/nba/player/_/id/13' }] } }] }] }), { 12: 'out', 13: '' });
 });
+
+test('one lineup per sport: keys, half prizes, and a team limit that always lets five fit', () => {
+  const l = Array.from({ length: 5 }, (_, i) => ({ id: '' + i, lg: 'nfl', tid: '1', fp: 40, avg: 30, sal: 20, done: true }));
+  assert.equal(L.keyOf('2026-12-28', 'mix'), '2026-12-28'); assert.equal(L.keyOf('2026-12-28', 'nba'), '2026-12-28|nba'); assert.equal(L.dayOf('2026-12-28|nba'), '2026-12-28'); assert.equal(L.sportOf('2026-12-28|nba'), 'nba'); assert.equal(L.sportOf('2026-12-28'), 'mix');
+  assert.deepEqual([L.pay(l).coins, L.pay(l, 'nfl').coins], [120, 60].map(x => x)); assert.deepEqual([2, 3, 4, 30].map(L.perTeam), [3, 2, 2, 2]);
+  const p = { id: 'x', lg: 'nfl', tid: '1', sal: 5, date: '2027-01-01T00:00Z' }, now = new Date('2026-12-28'); assert.match(L.why(l.slice(0, 2), p, now), /Two per team/); assert.equal(L.why(l.slice(0, 2), p, now, 3), ''); assert.match(L.why(l.slice(0, 3), p, now, 3), /Three per team/);
+  const h = L.history({ '2026-12-28|nba': l, '2026-12-27': l }); assert.deepEqual(h.days.map(x => [x.day, x.key]), [['2026-12-28', '2026-12-28|nba'], ['2026-12-27', '2026-12-27']]);
+});

@@ -18,7 +18,7 @@
     b.combos = Array.isArray(o.combos) ? o.combos.filter(c => c && Array.isArray(c.legs)) : [];
     for (const k of ['claims', 'equip', 'seen']) if (o[k] && typeof o[k] === 'object') b[k] = o[k];
     b.owned = Array.isArray(o.owned) ? o.owned : [];
-    for (const d in o.lineups || {}) if (/^\d{4}-\d\d-\d\d$/.test(d) && Array.isArray(o.lineups[d])) {
+    for (const d in o.lineups || {}) if (/^\d{4}-\d\d-\d\d(\|(nfl|cfb|nba|cbb|nhl|mlb|soccer))?$/.test(d) && Array.isArray(o.lineups[d])) {
       const l = o.lineups[d].filter(p => p && p.id && E.LEAGUES[p.lg] && p.gid && !isNaN(new Date(p.date)) && isFinite(p.sal) && isFinite(p.avg)).slice(0, Lineup.SIZE).map(p => ({ ...p, sal: +p.sal, avg: +p.avg, fp: +p.fp || 0, logo: /^https:\/\/a\.espncdn\.com\//.test(p.logo || '') ? p.logo : '' }));
       if (l.length) b.lineups[d] = l;
     }
