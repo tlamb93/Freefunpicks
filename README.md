@@ -1,0 +1,20 @@
+# Free Fun Picks
+
+Live at https://tlamb93.github.io/Freefunpicks/
+
+A pick'em game against the spread for the NFL, college football, NBA, college basketball, NHL and MLB. Points, levels, ranks and candy-themed unlocks. No money.
+
+- Plain HTML, CSS and JavaScript. No build step, no server, no accounts.
+- Lines and scores load in the browser from ESPN's public scoreboard feed.
+- Picks are saved in the browser (`localStorage`), with a one-tap backup file and restore on the Me tab.
+- Everything you earn is replayed from your settled picks, so points always match the record.
+
+| File | What it does |
+| --- | --- |
+| `js/engine.js` | Grading, points, ranks, quests, stats and the insight finder. No DOM, so it runs in Node. |
+| `js/data.js` | Reads games, spreads and scores |
+| `js/art.js` | Themes, characters, frames, titles, effects and ticket styles |
+| `js/app.js` | The screens |
+| `js/sample.js` | A made-up season for exploring the stats |
+
+Run the tests with `node --test tests/*.test.js`. To run the app, serve this folder with any static server.
