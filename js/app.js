@@ -5,7 +5,7 @@
   const sgn = n => (n > 0 ? '+' + n : String(n)), lineText = n => (n === 0 ? 'PK' : sgn(n)), un = n => (n > 0.004 ? '+' : n < -0.004 ? '−' : '') + Math.abs(n).toFixed(1);
   const pct = r => (r.pct == null ? '–' : Math.round(r.pct * 100) + '%'), plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   const nice = n => Math.round(n).toLocaleString('en-US');
-  const blank = () => ({ v: 1, name: '', picks: [], combos: [], claims: {}, owned: [], equip: {}, seen: {} });
+  const blank = () => ({ v: 1, name: '', picks: [], combos: [], claims: {}, owned: [], equip: {}, seen: {}, lineups: {} });
 
   /* ---------- saved data ---------- */
   let store, saveOk = true;
@@ -18,6 +18,10 @@
     b.combos = Array.isArray(o.combos) ? o.combos.filter(c => c && Array.isArray(c.legs)) : [];
     for (const k of ['claims', 'equip', 'seen']) if (o[k] && typeof o[k] === 'object') b[k] = o[k];
     b.owned = Array.isArray(o.owned) ? o.owned : [];
+    for (const d in o.lineups || {}) if (/^\d{4}-\d\d-\d\d$/.test(d) && Array.isArray(o.lineups[d])) {
+      const l = o.lineups[d].filter(p => p && p.id && E.LEAGUES[p.lg] && p.gid && !isNaN(new Date(p.date)) && isFinite(p.sal) && isFinite(p.avg)).slice(0, Lineup.SIZE).map(p => ({ ...p, sal: +p.sal, avg: +p.avg, fp: +p.fp || 0, logo: /^https:\/\/a\.espncdn\.com\//.test(p.logo || '') ? p.logo : '' }));
+      if (l.length) b.lineups[d] = l;
+    }
     if (o.backup && o.backup.at) b.backup = { at: o.backup.at, n: +o.backup.n || 0 };
     return b;
   }
@@ -50,7 +54,7 @@
   const TODAY = () => (window.SNAPSHOT ? window.SNAPSHOT.today : E.slate(new Date().toISOString()));
   const NOW = () => (window.SNAPSHOT ? new Date(window.SNAPSHOT.now) : new Date());
   const dayAdd = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-  const ui = { tab: 'play', day: TODAY(), lg: 'all', picks: 'open', stat: 'all', lg2: '', mk: '', sv: 'over', rv: 'prog', dim: 'Side', teams: 'best', loc: 'themes', combo: null, q: '' };
+  const ui = { tab: 'play', day: TODAY(), lg: 'all', picks: 'open', stat: 'all', lg2: '', mk: '', sv: 'over', rv: 'me', dim: 'Side', teams: 'best', loc: 'themes', combo: null, q: '' };
   const boards = {};                                // day -> league -> {games, at, err}
   const cell = (d, l) => ((boards[d] = boards[d] || {})[l] = boards[d][l] || {});
 
@@ -280,6 +284,9 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     modal(`<h2>${esc(t.nm)}</h2><p class="soft">${E.LEAGUES[t.lg].name}. ${esc(better)}${t.avgCover != null ? ` When you back them they finish ${Math.abs(t.avgCover).toFixed(1)} ${t.avgCover >= 0 ? 'ahead of' : 'behind'} the spread on average.` : ''}</p><div class="rows" style="margin:14px 0">${[['Picking them', t.recOn], ['Picking against them', t.recVs], ['Backing at home', h], ['Backing on the road', a], ['Backing as favorites', f], ['Backing as underdogs', d], ['Overs in their games', ov], ['Unders in their games', ud]].filter(x => x[1].n).map(x => recRow(x[0], x[1])).join('')}</div>${deck(t.all.slice().reverse().slice(0, 24))}`);
   }
 
+  /* ---------- Lineup ---------- */
+  const lineupUI = LineupUI({ E, ui, state: () => S, esc, badge, time, dateShort, nice, plural, seg, sampleBar: () => sampleBar(), modal: h => modal(h), close: () => close(), toast: t => toast(t), commit: () => commit(), save, draw: () => draw(), drawSoon, cell, fetchCell, TODAY, NOW, dayAdd });
+
   /* ---------- Rewards ---------- */
   const sampleBar = () => `<div class="banner"><span>Sample season, made-up results</span><button data-a="unsample">Exit</button></div>`;
   function preview(cat, it) {
@@ -292,7 +299,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
   }
   function viewRewards() {
     const r = D.r, nextR = E.RANKS[r.rank + 1];
-    let h = `<h1>Rewards</h1>${S.sample ? sampleBar() + '<br>' : ''}${seg('rv', ui.rv, [['prog', 'Progress'], ['lock', 'Locker'], ['ach', 'Achievements']])}`;
+    let h = '';
     if (ui.rv === 'prog') {
       const soon = Object.keys(Art.cats).flatMap(c => Art.cats[c].filter(x => x.get.lvl > r.level).map(x => [x, c])).sort((a, b) => a[0].get.lvl - b[0].get.lvl).slice(0, 8);
       h += `<div class="card"><h2 style="margin:0">Level ${r.level}</h2><p class="soft" style="margin:2px 0 10px">${nice(r.need - r.into)} points to level ${r.level + 1}</p><span class="bar"><i style="width:${r.into / r.need * 100}%"></i></span></div>`;
@@ -310,7 +317,9 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
   /* ---------- Profile ---------- */
   function viewMe() {
     const r = D.r, rec = E.record(S.picks), T = E.teams(S.picks).filter(t => t.rec.d >= 3).sort((a, b) => b.rec.z - a.rec.z), by = Object.keys(E.LEAGUES).map(l => ({ l, rec: E.record(S.picks.filter(p => p.lg === l)) })).filter(x => x.rec.d >= 3).sort((a, b) => b.rec.z - a.rec.z);
-    return `<div class="who">${face(72)}<div><h1>${esc(S.name || 'Your profile')}</h1><p class="soft">${esc(Art.find('titles', worn('titles')).name)}</p></div></div>${S.sample ? sampleBar() + '<br>' : ''}<div class="kp" style="margin-bottom:var(--gap)">${[[r.level, 'Level'], [E.RANKS[r.rank].name, 'Rank, rated ' + r.rating], [E.recText(rec), 'Record'], [by[0] ? E.LEAGUES[by[0].l].name : '–', by[0] ? 'Best league, ' + E.recText(by[0].rec) : 'Best league'], [T[0] ? esc(T[0].nm) : '–', T[0] ? 'Best team to read, ' + E.recText(T[0].rec) : 'Best team to read'], [nice(D.coins), 'Coins']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>
+    const top = `<div class="who">${face(72)}<div><h1>${esc(S.name || 'Your profile')}</h1><p class="soft">${esc(Art.find('titles', worn('titles')).name)}</p></div></div>${S.sample ? sampleBar() + '<br>' : ''}${seg('rv', ui.rv, [['me', 'Profile'], ['prog', 'Progress'], ['lock', 'Locker'], ['ach', 'Achievements']])}`;
+    if (ui.rv !== 'me') return top + viewRewards();
+    return top + `<div class="kp" style="margin-bottom:var(--gap)">${[[r.level, 'Level'], [E.RANKS[r.rank].name, 'Rank, rated ' + r.rating], [E.recText(rec), 'Record'], [by[0] ? E.LEAGUES[by[0].l].name : '–', by[0] ? 'Best league, ' + E.recText(by[0].rec) : 'Best league'], [T[0] ? esc(T[0].nm) : '–', T[0] ? 'Best team to read, ' + E.recText(T[0].rec) : 'Best team to read'], [nice(D.coins), 'Coins']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>
 <div class="card"><h3>Your name</h3><form id="nf" style="display:flex;gap:8px;margin-top:10px"><input id="nm" maxlength="24" value="${esc(S.name)}" placeholder="What should we call you?" aria-label="Your name" ${S.sample ? 'disabled' : ''}><button class="btn" ${S.sample ? 'disabled' : ''}>Save</button></form></div>
 <div class="card"><h3>How it works</h3><p style="margin-top:8px">Tap a spread or an over/under to pick it. You can take both in one game. In soccer, -0.5 means your team has to win and +0.5 means it wins or draws. Your number is locked in the moment you tap, and you can change your mind until the game starts. A win pays 100 points at even odds, more for risky prices and less for safe ones. Tap the pick to mark it Strong, which counts double (three a day), or Lock, which counts triple (one a day). Three wins in a row starts a streak bonus.</p><p style="margin-top:8px">Points set your level and never go down. Your rating sets your rank, and it moves both ways. Coins buy extras in the Locker. None of it is money.</p></div>
 <div class="card"><h3>Backup</h3><p style="margin-top:8px">One tap saves everything in one file: picks, record, levels, coins, unlocks and settings. Keep it in Files or iCloud and restore it on any device.</p><p class="soft small" style="margin-top:8px">${store.backup ? `Last backup ${dateShort(store.backup.at)}, ${time(store.backup.at)}. ${plural(Math.max(0, store.picks.length - store.backup.n), 'new pick')} since.` : 'No backup yet.'}</p><div class="btns"><button class="btn" data-a="backup">Back up everything</button><button class="btn alt" data-a="restore">Restore</button>${hasUndo() ? '<button class="btn alt" data-a="undorestore">Undo last restore</button>' : ''}</div><p class="soft small" style="margin-top:12px">${saveOk ? 'Your picks are saved only on this device.' : '<b class="l">Saving is blocked on this device right now.</b>'} On an iPhone, add this site to your Home Screen from Safari's Share menu and use it from there. Picks made in a Safari tab don't carry over, so move them with a backup.</p></div>
@@ -318,8 +327,8 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
   }
 
   /* ---------- frame ---------- */
-  const ICON = { play: 'M12 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 17v5M12 6.5a3.5 3.5 0 1 1-3.5 3.5', picks: 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4zM14 5v14', stats: 'M5 20v-7M12 20V4M19 20v-11', rewards: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7c-2-5-7-4-5-1 1 1 5 1 5 1s4 0 5-1c2-3-3-4-5 1', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-5 4-7 8-7s7 2 8 7' };
-  const TABS = [['play', 'Play'], ['picks', 'Picks'], ['stats', 'Stats'], ['rewards', 'Rewards'], ['me', 'Me']];
+  const ICON = { play: 'M12 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 17v5M12 6.5a3.5 3.5 0 1 1-3.5 3.5', picks: 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4zM14 5v14', stats: 'M5 20v-7M12 20V4M19 20v-11', lineup: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.500 19c.500-3 2.500-5 5.500-5s5 2 5.500 5M16 8h6M16 12h6M17 16h5', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-5 4-7 8-7s7 2 8 7' };
+  const TABS = [['play', 'Play'], ['picks', 'Picks'], ['lineup', 'Lineup'], ['stats', 'Stats'], ['me', 'Me']];
   function theme() {
     const { v, dark } = Art.look(Art.find('themes', worn('themes'))), st = document.documentElement.style;
     ['bg', 'card', 'ink', 'soft', 'rule', 'main', 'on', 'acc'].forEach((k, i) => st.setProperty('--' + k, v[i]));
@@ -334,10 +343,10 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     const r = D.r;
     $('#hero').innerHTML = `<div class="hud"><div class="logo">Free Fun Picks</div><span class="purse"><span class="coin"></span>${nice(D.coins)}</span><button class="meb" data-a="tab" data-v="me" aria-label="Level ${r.level}, ${E.RANKS[r.rank].name}. Open your profile">Lv ${r.level}${face(30)}</button></div><div class="lvl"><i style="width:${r.into / r.need * 100}%"></i></div>`;
     const open = S.picks.filter(p => !p.res).length, ready = S.sample ? 0 : E.quests(S, new Date()).filter(q => q.done && !q.claimed).length;
-    $('#tabs').innerHTML = TABS.map(t => `<button data-a="tab" data-v="${t[0]}" ${ui.tab === t[0] ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[t[0]].replace(/\.500/g, '.5')}"/></svg>${t[1]}${t[0] === 'picks' && open ? `<em>${open}</em>` : t[0] === 'rewards' && ready ? `<em>${ready}</em>` : ''}</button>`).join('');
+    $('#tabs').innerHTML = TABS.map(t => `<button data-a="tab" data-v="${t[0]}" ${ui.tab === t[0] ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[t[0]].replace(/\.500/g, '.5')}"/></svg>${t[1]}${t[0] === 'picks' && open ? `<em>${open}</em>` : t[0] === 'me' && ready ? `<em>${ready}</em>` : ''}</button>`).join('');
     /* keep open sections, sideways scroll and the search box where they were */
-    const view = $('#view'), openD = [...view.querySelectorAll('details[open]')].map(d => d.dataset.k), sc = [...view.querySelectorAll('.x-row,.seg,.next')].map(x => x.scrollLeft), same = view.dataset.tab === ui.tab, act = document.activeElement, foc = act && (act.id === 'q' || act.id === 'nm') ? [act.id, act.value, act.selectionStart] : null;
-    view.innerHTML = { play: viewPlay, picks: viewPicks, stats: viewStats, rewards: viewRewards, me: viewMe }[ui.tab]();
+    const view = $('#view'), openD = [...view.querySelectorAll('details[open]')].map(d => d.dataset.k), sc = [...view.querySelectorAll('.x-row,.seg,.next')].map(x => x.scrollLeft), same = view.dataset.tab === ui.tab, act = document.activeElement, foc = act && ['q', 'nm', 'lq'].includes(act.id) ? [act.id, act.value, act.selectionStart] : null;
+    view.innerHTML = { play: viewPlay, picks: viewPicks, lineup: lineupUI.view, stats: viewStats, me: viewMe }[ui.tab]();
     if (same) { view.querySelectorAll('details').forEach(d => { d.open = openD.includes(d.dataset.k); }); view.querySelectorAll('.x-row,.seg,.next').forEach((x, i) => { x.scrollLeft = sc[i] || 0; }); }
     if (foc) { const el = $('#' + foc[0]); if (el) { el.value = foc[1]; el.focus(); try { el.setSelectionRange(foc[2], foc[2]); } catch (e) {} } }
     view.dataset.tab = ui.tab;
@@ -354,7 +363,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
 
   /* ---------- actions ---------- */
   const act = {
-    tab(d) { ui.tab = d.v; ui.combo = null; draw(); scrollTo(0, 0); if (d.v === 'play') refresh(); },
+    tab(d) { ui.tab = d.v; ui.combo = null; draw(); scrollTo(0, 0); if (d.v === 'play') refresh(); if (d.v === 'lineup') { lineupUI.load(); lineupUI.settle(); } },
     day(d) { ui.day = d.d; draw(); refresh(); },
     lg(d) { ui.lg = d.l; draw(); },
     retry() { refresh(true); },
@@ -430,10 +439,11 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     undorestore() { let c = null; try { c = clean(JSON.parse(localStorage.getItem(KEY + '.before'))); localStorage.removeItem(KEY + '.before'); } catch (e) {} if (c) { put(c); toast('Back to how it was'); } },
     close,
   };
+  Object.assign(act, lineupUI.act);
   document.addEventListener('click', e => { if (e.target.id === 'modal') return close(); const b = e.target.closest('[data-a]'); if (b && !b.disabled && act[b.dataset.a]) act[b.dataset.a](b.dataset); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal').innerHTML) close(); });
-  document.addEventListener('input', e => { if (e.target.id === 'q') { ui.q = e.target.value; draw(); } });
-  document.addEventListener('change', e => { const k = { 'f-time': 'stat', 'f-lg': 'lg2', 'f-mk': 'mk' }[e.target.id]; if (k) { ui[k] = e.target.value; draw(); } });
+  document.addEventListener('input', e => { if (e.target.id === 'q') { ui.q = e.target.value; draw(); } if (e.target.id === 'lq') { ui.lq = e.target.value; draw(); } });
+  document.addEventListener('change', e => { const k = { 'f-time': 'stat', 'f-lg': 'lg2', 'f-mk': 'mk', lsort: 'lsort' }[e.target.id]; if (k) { ui[k] = e.target.value; draw(); } });
   document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'nf') { S.name = $('#nm').value.trim().slice(0, 24); $('#nm').blur(); commit(); toast('Saved'); } });
   addEventListener('storage', e => { if (e.key === KEY) { store = load(); if (!S.sample) S = store; derive(); draw(); } });
   let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; draw(); } });
@@ -444,6 +454,8 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     if (document.hidden) return;
     if (TODAY() !== lastToday) { if (ui.day === lastToday) ui.day = TODAY(); lastToday = TODAY(); }
     if (ui.tab === 'play') refresh();
+    if (ui.tab === 'lineup') lineupUI.load();
+    lineupUI.settle();
     settle().then(() => { if (ui.tab === 'picks' && S.picks.some(p => !p.res)) draw(); });
   }
   document.addEventListener('visibilitychange', tick); setInterval(tick, 15000);
@@ -453,6 +465,6 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     const left = Object.keys(E.LEAGUES).some(l => { const c = cell(t, l); return c.err || (c.games || []).some(g => (g.state === 'pre' && new Date(g.date) > NOW()) || Object.values(D.on[g.id] || {}).some(p => !p.res)); });
     if (!left && ui.day === t) { ui.day = dayAdd(t, 1); drawSoon(); refresh(); }
   }
-  derive(); newUnlocks(true); draw(); start(); settle().then(drawSoon);
+  derive(); newUnlocks(true); draw(); start(); settle().then(drawSoon); lineupUI.settle();
   if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.SNAPSHOT) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
