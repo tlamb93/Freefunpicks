@@ -217,7 +217,7 @@
   }
 
   /* ---------- Picks ---------- */
-  const board = Board.ui({ E, esc, badge, time, lineText: l => lineText(l), sgn: x => sgn(x), say, verdict, canEdit, findGame, TODAY, NOW, winXp, state: () => S, prefs: () => store.board, perPick: () => D.r.perPick });
+  const board = Board.ui({ E, esc, badge, time, lineText: l => lineText(l), sgn: x => sgn(x), say, canEdit, findGame, TODAY, NOW, state: () => S, prefs: () => store.board, perPick: () => D.r.perPick });
   const seg = (a, cur, list) => `<div class="seg" role="group">${list.map(x => `<button class="chip" data-a="${a}" data-v="${esc(x[0])}" aria-pressed="${x[0] === cur}">${esc(x[1])}</button>`).join('')}</div>`;
   function viewPicks() {
     const open = S.picks.filter(p => !p.res).sort(E.byTime), done = S.picks.filter(p => p.res).sort(E.byTime).reverse();
