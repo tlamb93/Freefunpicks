@@ -96,12 +96,8 @@ const Players = (() => {
     for (const q of lg === 'mls' ? ['', '?season=' + y, '?season=' + (y - 1)] : ['']) { const l = fromRoster(lg, await json(`site/v2/sports/${path}/teams/${tid}/roster${q}`)); if (l.length) return l; }
     return [];
   }
-  /* Team colors and logos, by id. */
-  function teams(lg) {
-    const key = 'teams.' + lg;
-    if (!mem[key]) (mem[key] = json(`site/v2/sports/${Engine.LEAGUES[lg].path}/teams?limit=1000`).then(d => Object.fromEntries(d.sports[0].leagues[0].teams.map(({ team: t }) => [String(t.id), { ab: t.abbreviation || '', nm: t.displayName || '', c: /^[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '555555', logo: ((t.logos || [])[0] || {}).href || '' }])))).catch(() => { delete mem[key]; });
-    return mem[key];
-  }
+  /* Team colors and logos come with the app (js/teams.js): browsers can't read ESPN's team list from another site. */
+  const team = (lg, p) => { const t = Teams[lg][p.tid]; return t ? { ab: t[0], c: t[1], logo: t[2] ? 'https://a.espncdn.com/i/teamlogos/' + t[2] : '' } : { ab: p.ab, c: '555555', logo: '' }; };
   /* College card pools: the power conferences only, as ESPN numbers them. The fifth is the Pac-12 in
      football (plus Notre Dame) and the Big East in basketball. */
   const POWER = { cfb: { 1: 'ACC', 4: 'Big 12', 5: 'Big Ten', 8: 'SEC', 9: 'Pac-12', 18: 'Notre Dame' }, cbb: { 2: 'ACC', 4: 'Big East', 7: 'Big Ten', 8: 'Big 12', 23: 'SEC' } };
@@ -128,8 +124,9 @@ const Players = (() => {
   }
   /* Everyone in a league's card pool, with team colors. */
   async function league(lg) {
-    const T = await teams(lg), list = Engine.LEAGUES[lg].soccer ? (await Promise.all(Object.keys(T).map(t => season(lg, t)))).flat() : POWER[lg] ? await power(lg) : await season(lg);
-    return list.filter(p => T[p.tid]).map(p => ({ ...p, ...T[p.tid], nm: p.nm }));
+    const each = l => Promise.all(l.map(t => season(lg, t).catch(() => null))), ids = Object.keys(Teams[lg]);
+    const list = Engine.LEAGUES[lg].soccer ? (await each(ids)).flatMap(x => x || []) : POWER[lg] ? await power(lg) : await season(lg);
+    return list.map(p => ({ ...p, ...team(lg, p) }));
   }
   /* Season averages for a league, kept for half a day. Soccer loads by team.
      Session storage, so this never competes with the picks for space. */
