@@ -27,8 +27,19 @@
   const toAmerican = p => (p >= 0.5 ? -Math.round((100 * p) / (1 - p)) : Math.round((100 * (1 - p)) / p));
   const FLIP = { home: 'away', away: 'home', over: 'under', under: 'over' };
   const other = s => FLIP[s];
-  /* A pick is on the spread (side home/away) or the total (side over/under). */
-  const isTotal = p => p.side === 'over' || p.side === 'under';
+  /* A pick is on the spread (side home/away), the total (side over/under) or the money line (mk 'm', line 0,
+     side home/away, or draw in soccer). */
+  const isTotal = p => p.side === 'over' || p.side === 'under', isML = p => p.mk === 'm', isSpread = p => !isTotal(p) && !isML(p);
+  const typeOf = p => (isTotal(p) ? 't' : isML(p) ? 'm' : 's');
+  /* Nothing on the money line before this day. */
+  const ML_FROM = '2026-12-29';
+  /* A money line price from the odds saved with a pick, and the price of it not happening. */
+  const mlOdds = (o, side) => o[{ home: 'mh', away: 'ma', draw: 'md' }[side]];
+  const mlOpp = (o, side) => { const l = ['home', 'away', 'draw'].filter(s => s !== side && mlOdds(o, s) != null).map(s => mlOdds(o, s)); return l.length === 1 ? l[0] : toAmerican(Math.min(0.99, l.reduce((a, x) => a + implied(x), 0))); };
+  /* Big money line favorites win so often that they stay at Lean and don't build streaks or packs. */
+  const HEAVY = -300, heavy = p => isML(p) && p.odds < HEAVY;
+  const isFav = p => (isML(p) ? p.odds < 0 : isSpread(p) && p.line < 0), isDog = p => (isML(p) ? p.side !== 'draw' && p.odds > 0 : isSpread(p) && p.line > 0);
+  const winXp = (odds, conf, boost = 0) => Math.min(2500, Math.round(100 * profit(odds) * conf * (1 + boost)));
   const gameOf = p => p.gid || p.id;
   /* Points gained against another number, such as the opener or the close. */
   const edge = (p, ref) => (p.side === 'over' ? ref - p.line : p.line - ref);
@@ -43,6 +54,13 @@
   function grade(side, line, hs, as) {
     const m = margin(side, line, hs, as);
     return m > 0 ? 'W' : m < 0 ? 'L' : 'P';
+  }
+  /* The same two for a whole pick. A tie pushes a money line, except in soccer, where a draw is its own bet. */
+  function by(p, hs, as) { return p.side === 'draw' ? 0 : margin(p.side, isML(p) ? 0 : p.line, hs, as); }
+  function result(p, hs, as) {
+    if (p.side === 'draw') return hs === as ? 'W' : 'L';
+    if (isML(p) && hs === as && LEAGUES[p.lg].soccer) return 'L';
+    return grade(p.side, isML(p) ? 0 : p.line, hs, as);
   }
   const settled = p => p.res === 'W' || p.res === 'L' || p.res === 'P';
   const decided = p => p.res === 'W' || p.res === 'L';
@@ -103,9 +121,9 @@
     for (const p of picks) {
       let gx = 0, gc = 0, dr = 0;
       if (p.res === 'W') {
-        streak++; cold = 0; best = Math.max(best, streak);
-        gx = Math.round(100 * profit(p.odds) * p.conf * (1 + streakBoost(streak)));
-        gc = 10 * p.conf; dr = STEP * p.conf * profit(p.odds);
+        const big = heavy(p); if (!big) { streak++; best = Math.max(best, streak); } cold = 0;
+        gx = winXp(p.odds, p.conf, big ? 0 : streakBoost(streak));
+        gc = isML(p) ? Math.max(2, Math.round(10 * Math.min(1, profit(p.odds) * 1.1))) * p.conf : 10 * p.conf; dr = STEP * p.conf * profit(p.odds);
       } else if (p.res === 'L') {
         streak = 0; cold++; worst = Math.max(worst, cold);
         gx = 10; gc = 2; dr = -STEP * p.conf;
@@ -129,17 +147,18 @@
 
   /* ---------- rivals: they play every game you pick ---------- */
   const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); return (h ^ (h >>> 13)) >>> 0; };
-  const favSide = p => { const hl = p.side === 'home' ? p.line : -p.line; return hl < 0 ? 'home' : hl > 0 ? 'away' : null; };
+  const favSide = p => { if (isML(p)) { const o = p.ln || {}; return o.mh == null || o.ma == null ? (p.side === 'draw' ? null : (p.odds < 0) === (p.side === 'home') ? 'home' : 'away') : o.mh < o.ma ? 'home' : o.ma < o.mh ? 'away' : null; } const hl = p.side === 'home' ? p.line : -p.line; return hl < 0 ? 'home' : hl > 0 ? 'away' : null; };
   const RIVALS = [
     { id: 'chalk', name: 'Chalk Charlie', bio: 'Favorites and overs', side: p => (isTotal(p) ? 'over' : favSide(p) || 'home') },
     { id: 'dog', name: 'Underdog Daisy', bio: 'Underdogs and unders', side: p => (isTotal(p) ? 'under' : other(favSide(p) || 'home')) },
     { id: 'homer', name: 'Homer Hank', bio: 'Home teams and overs', side: p => (isTotal(p) ? 'over' : 'home') },
     { id: 'road', name: 'Road Rosie', bio: 'Road teams and unders', side: p => (isTotal(p) ? 'under' : 'away') },
     { id: 'coin', name: 'Coin Flip Carl', bio: 'Flips a coin on every game', side: p => { const h = hash('c' + p.id) % 2; return isTotal(p) ? (h ? 'over' : 'under') : h ? 'home' : 'away'; } },
-    { id: 'evil', name: 'Your opposite', bio: 'Takes the other side of every pick', side: p => other(p.side) },
+    { id: 'evil', name: 'Your opposite', bio: 'Takes the other side of every pick', side: p => other(p.side) || other(favSide(p) || 'home') },
   ];
   function flip(p, side) {
     if (side === p.side) return p;
+    if (isML(p)) { const o = p.ln || {}, own = mlOdds(o, side), q = { ...p, side, odds: own != null ? own : p.oppOdds, oppOdds: own != null ? mlOpp(o, side) : p.odds, conf: 1 }; return { ...q, res: settled(p) ? result(q, p.hs, p.as) : p.res }; }
     const line = isTotal(p) ? p.line : -p.line;
     return { ...p, side, line, odds: p.oppOdds, oppOdds: p.odds, conf: 1, res: settled(p) ? grade(side, line, p.hs, p.as) : p.res };
   }
@@ -166,7 +185,7 @@
 const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     const t = [
       { d: 'League', v: p.lg, t: L.name, s: 'in ' + ({ cfb: 'college football', cbb: 'college basketball', epl: 'the Premier League', seriea: 'Serie A', laliga: 'La Liga', mls: 'MLS' }[p.lg] || 'the ' + L.name) },
-      { d: 'Bet type', v: tot ? 't' : 's', t: tot ? 'Totals' : 'Spreads', s: tot ? 'on totals' : 'on spreads' },
+      { d: 'Bet type', v: typeOf(p), t: { t: 'Over/unders', m: 'Money lines', s: 'Spreads' }[typeOf(p)], s: { t: 'on totals', m: 'on money lines', s: 'on spreads' }[typeOf(p)] },
       { d: 'Day', v: et.weekday, t: et.weekday, s: 'on ' + et.weekday + 's' },
       { d: 'Start time', v: h < 15 ? 'early' : h < 19 ? 'late' : h < 22 ? 'night' : 'west', t: h < 15 ? 'Before 3 PM ET' : h < 19 ? '3 to 7 PM ET' : h < 22 ? '7 to 10 PM ET' : 'After 10 PM ET', s: h < 15 ? 'in early games' : h < 19 ? 'in late-afternoon games' : h < 22 ? 'in prime-time games' : 'in late-night games' },
       { d: 'Confidence', v: p.conf, t: CONF[p.conf].name, s: 'on your ' + CONF[p.conf].name + ' picks' },
@@ -176,17 +195,19 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
       for (const k of ['away', 'home']) t.push({ d: 'Team totals', v: p.lg + p[k].id, t: p[k].nm, s: 'on totals in ' + p[k].nm + ' games', team: 1, tot: 1 });
       const hi = p.line >= HIGH[p.lg];
       t.push({ d: 'Total size', v: hi ? 'high' : 'low', t: hi ? 'High totals' : 'Low totals', s: hi ? 'when the total is set high' : 'when the total is set low' });
+    } else if (p.side === 'draw') {
+      t.push({ d: 'Side', v: 'draw', t: 'Draws', s: 'on draws', lead: 1 });
     } else {
       const me = p[p.side], opp = p[other(p.side)];
       t.push({ d: 'Backing', v: p.lg + me.id, t: me.nm, s: 'backing ' + teamThe(p.lg, me.nm), team: 1 },
         { d: 'Fading', v: p.lg + opp.id, t: opp.nm, s: 'picking against ' + teamThe(p.lg, opp.nm), team: 1 },
-        { d: 'Side', v: p.line < 0 ? 'fav' : 'dog', t: p.line < 0 ? 'Favorites' : 'Underdogs', s: p.line < 0 ? 'on favorites' : 'on underdogs', lead: 1 });
+        { d: 'Side', v: isFav(p) ? 'fav' : 'dog', t: isFav(p) ? 'Favorites' : 'Underdogs', s: isFav(p) ? 'on favorites' : 'on underdogs', lead: 1 });
       if (!p.neutral) t.push({ d: 'Venue', v: p.side, t: p.side === 'home' ? 'Home teams' : 'Road teams', s: p.side === 'home' ? 'on home teams' : 'on road teams', lead: 1 });
-      if (L.kind === 'big') t.push({ d: 'Spread size', v: sizeOf(p.line), t: sizeOf(p.line), s: 'when the spread is ' + sizeOf(p.line) });
+      if (L.kind === 'big' && isSpread(p)) t.push({ d: 'Spread size', v: sizeOf(p.line), t: sizeOf(p.line), s: 'when the spread is ' + sizeOf(p.line) });
       if (me.rk || opp.rk) t.push(me.rk && opp.rk ? { d: 'College rank', v: 'both', t: 'Ranked vs ranked', s: 'in ranked matchups' } : me.rk ? { d: 'College rank', v: 'on', t: 'Backing a ranked team', s: 'backing ranked teams' } : { d: 'College rank', v: 'vs', t: 'Against a ranked team', s: 'going against ranked teams' });
     }
-    if (L.kind === 'small') t.push({ d: 'Price', v: p.odds > 0 ? 'plus' : 'minus', t: p.odds > 0 ? 'Plus money' : 'Minus money', s: p.odds > 0 ? 'at plus money' : 'at minus money' });
-    if (p.openLine != null && p.openLine !== p.line) {
+    if (L.kind === 'small' || isML(p)) t.push({ d: 'Price', v: p.odds > 0 ? 'plus' : 'minus', t: p.odds > 0 ? 'Plus money' : 'Minus money', s: p.odds > 0 ? 'at plus money' : 'at minus money' });
+    if (!isML(p) && p.openLine != null && p.openLine !== p.line) {
       const got = edge(p, p.openLine) > 0;
       t.push({ d: 'Line move', v: got ? 'better' : 'worse', t: got ? 'Better than the opener' : 'Worse than the opener', s: got ? 'when you beat the opening number' : 'when the line moved against you' });
     }
@@ -220,12 +241,13 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     const get = (lg, t) => (m[lg + t.id] = m[lg + t.id] || { key: lg + t.id, lg, id: t.id, nm: t.nm, ab: t.ab, c: t.c, logo: t.logo, on: [], against: [], totals: [] });
     for (const p of picks.filter(settled).sort(byTime)) {
       if (isTotal(p)) { get(p.lg, p.home).totals.push(p); get(p.lg, p.away).totals.push(p); continue; }
+      if (p.side === 'draw') continue;
       Object.assign(get(p.lg, p[p.side]), { c: p[p.side].c }).on.push(p);
       get(p.lg, p[other(p.side)]).against.push(p);
     }
     return Object.values(m).map(t => {
       const all = t.on.concat(t.against, t.totals).sort(byTime);
-      const cm = t.on.filter(p => p.hs != null).map(p => margin(p.side, p.line, p.hs, p.as));
+      const cm = t.on.filter(p => isSpread(p) && p.hs != null).map(p => margin(p.side, p.line, p.hs, p.as));
       return { ...t, all, recOn: record(t.on), recVs: record(t.against), recTot: record(t.totals), rec: record(all), avgCover: cm.length ? cm.reduce((a, b) => a + b, 0) / cm.length : null };
     });
   }
@@ -291,24 +313,25 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
         out.push({ w: 3 + t.rec.d / 10, title: `You read ${teamThe(t.lg, t.nm)} better when you ${on ? 'back them' : 'pick against them'}`, body: `${recText(t.recOn)} backing them, ${recText(t.recVs)} going against them.` });
       }
     }
-    const ou = record(done.filter(isTotal)), sp = record(done.filter(p => !isTotal(p)));
+    const ou = record(done.filter(isTotal)), sp = record(done.filter(isSpread)), ml = record(done.filter(isML));
     if (ou.d >= 8 && sp.d >= 8 && Math.abs(ou.pct - sp.pct) >= 0.08) out.push({ w: 3.2, title: ou.pct > sp.pct ? 'You read totals better than spreads' : 'You read spreads better than totals', body: `${recText(ou)} on totals, ${recText(sp)} on spreads.` });
+    if (ml.d >= 8 && sp.d >= 8 && Math.abs(ml.roi - sp.roi) >= 0.08) out.push({ w: 3.1, title: ml.roi > sp.roi ? 'Money lines pay you better than spreads' : 'Spreads pay you better than money lines', body: `Per pick, ${f1(ml.roi * 100)}% on money lines and ${f1(sp.roi * 100)}% on spreads.` });
     const lv = [1, 2, 3].map(c => record(done.filter(p => p.conf === c)));
     if (lv[0].d >= 8 && lv[2].d >= 5) {
       const good = lv[2].pct > lv[0].pct;
-      out.push({ w: 3, title: good ? 'Your confidence means something' : 'Your Locks are not living up to the name', body: `Locks cover ${Math.round(lv[2].pct * 100)}% of the time, Leans ${Math.round(lv[0].pct * 100)}%.` });
+      out.push({ w: 3, title: good ? 'Your confidence means something' : 'Your Locks are not living up to the name', body: `Locks win ${Math.round(lv[2].pct * 100)}% of the time, Leans ${Math.round(lv[0].pct * 100)}%.` });
     }
     const clv = done.filter(p => p.closeLine != null);
     if (clv.length >= 8) {
       const a = clv.reduce((s, p) => s + edge(p, p.closeLine), 0) / clv.length;
       if (Math.abs(a) >= 0.1) out.push({ w: 2.5, title: a > 0 ? 'You are getting better numbers than the close' : 'The line tends to move away from your picks', body: `On average your number was ${f1(Math.abs(a))} points ${a > 0 ? 'better' : 'worse'} than the final line over ${clv.length} picks.` });
     }
-    const close = done.filter(p => decided(p) && Math.abs(margin(p.side, p.line, p.hs, p.as)) <= 1 && LEAGUES[p.lg].kind === 'big');
+    const close = done.filter(p => decided(p) && !isML(p) && Math.abs(margin(p.side, p.line, p.hs, p.as)) <= 1 && LEAGUES[p.lg].kind === 'big');
     if (close.length >= 5) { const r = record(close); out.push({ w: 1.5, title: `You're ${recText(r)} in games decided by a point or less either way`, body: r.pct > 0.6 ? 'Luck has been on your side. Expect that to even out.' : r.pct < 0.4 ? 'The bounces have gone against you. Expect that to even out.' : 'About what a coin flip would give you.' }); }
     const by = {};
-    for (const p of done) if (decided(p) && !isTotal(p)) (by[p.lg] = by[p.lg] || []).push(margin(p.side, p.line, p.hs, p.as));
+    for (const p of done) if (decided(p) && isSpread(p)) (by[p.lg] = by[p.lg] || []).push(margin(p.side, p.line, p.hs, p.as));
     for (const lg in by) if (by[lg].length >= 10 && LEAGUES[lg].kind === 'big') {
-      const a = by[lg].reduce((x, y) => x + y, 0) / by[lg].length, r = record(done.filter(p => p.lg === lg && !isTotal(p)));
+      const a = by[lg].reduce((x, y) => x + y, 0) / by[lg].length, r = record(done.filter(p => p.lg === lg && isSpread(p)));
       if (a > 1 && r.pct < 0.5) out.push({ w: 2, title: `Your ${LEAGUES[lg].name} spread picks are better than their record`, body: `You're ${recText(r)}, but your side beats the spread by ${f1(a)} points on average.` });
       if (a < -1 && r.pct > 0.5) out.push({ w: 2, title: `Your ${LEAGUES[lg].name} spread record is flattering you`, body: `You're ${recText(r)}, but your side misses the spread by ${f1(-a)} points on average.` });
     }
@@ -318,7 +341,7 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
   /* ---------- achievements ---------- */
   function facts(state, r) {
     const all = state.picks, done = all.filter(settled).sort(byTime), rec = record(done);
-    const m = p => margin(p.side, p.line, p.hs, p.as), wins = done.filter(p => p.res === 'W'), sw = wins.filter(p => !isTotal(p));
+    const m = p => margin(p.side, p.line, p.hs, p.as), wins = done.filter(p => p.res === 'W'), sw = wins.filter(isSpread);
     const by = {}; wins.forEach(p => { (by[slate(p.date)] = by[slate(p.date)] || []).push(p); });
     const perDay = {}; done.filter(decided).forEach(p => { (perDay[slate(p.date)] = perDay[slate(p.date)] || []).push(p); });
     const lw = lg => wins.filter(p => p.lg === lg).length;
@@ -327,9 +350,9 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
       picks: all.filter(p => p.res !== 'V').length, wins: rec.w, rec, streak: r.best, cold: r.worst, level: r.level,
       leagues: new Set(done.map(p => p.lg)).size, dayBest: Math.max(0, ...Object.values(by).map(x => x.length)),
       perfect: Math.max(0, ...Object.values(perDay).filter(x => x.every(p => p.res === 'W')).map(x => x.length)),
-      dogs: sw.filter(p => p.line > 0).length, bigdog: sw.filter(p => p.line >= 14).length, favs: sw.filter(p => p.line < 0).length, overs: wins.filter(p => p.side === 'over').length, unders: wins.filter(p => p.side === 'under').length,
+      dogs: wins.filter(isDog).length, bigdog: sw.filter(p => p.line >= 14).length, favs: wins.filter(p => isFav(p) && !heavy(p)).length, overs: wins.filter(p => p.side === 'over').length, unders: wins.filter(p => p.side === 'under').length,
       locks: wins.filter(p => p.conf === 3).length, plus: wins.filter(p => p.odds >= 150).length,
-      hook: wins.filter(p => m(p) === 0.5 && !LEAGUES[p.lg].soccer).length, beat: done.filter(p => m(p) === -0.5 && !LEAGUES[p.lg].soccer).length, blow: wins.filter(p => m(p) >= 20).length, push: rec.p,
+      hook: wins.filter(p => m(p) === 0.5 && !LEAGUES[p.lg].soccer).length, beat: done.filter(p => m(p) === -0.5 && !LEAGUES[p.lg].soccer).length, blow: wins.filter(p => !isML(p) && m(p) >= 20).length, push: rec.p,
       combos: r.comboWins, combo: r.bestCombo, lg: lw, team: Math.max(0, ...T.map(t => t.recOn.w)), fade: Math.max(0, ...T.map(t => t.recVs.w)),
       claims: Object.keys(state.claims || {}).filter(k => k[0] === 'q').length, units: rec.units, lgAll: Math.min(...['nfl', 'cfb', 'nba', 'cbb', 'nhl', 'mlb'].map(lw)), soccer: wins.filter(p => LEAGUES[p.lg].soccer).length,
       sharp: rec.d >= 100 ? rec.pct : 0, beatHouse: rec.d >= 50 && rivals(done)[0].id === 'you' ? 1 : 0,
@@ -392,8 +415,8 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
   const DAILY = [
     { id: 'three', name: 'Make 3 picks', goal: 3, val: d => d.length },
     { id: 'five', name: 'Make 5 picks', goal: 5, val: d => d.length },
-    { id: 'dog', name: 'Back 2 underdogs', goal: 2, val: d => d.filter(p => !isTotal(p) && p.line > 0).length },
-    { id: 'fav', name: 'Back 2 favorites', goal: 2, val: d => d.filter(p => !isTotal(p) && p.line < 0).length },
+    { id: 'dog', name: 'Back 2 underdogs', goal: 2, val: d => d.filter(isDog).length },
+    { id: 'fav', name: 'Back 2 favorites', goal: 2, val: d => d.filter(isFav).length },
     { id: 'road', name: 'Back 2 road teams', goal: 2, val: d => d.filter(p => p.side === 'away').length },
     { id: 'tot', name: 'Pick 2 totals', goal: 2, val: d => d.filter(isTotal).length },
     { id: 'lgs', name: 'Pick in 2 different leagues', goal: 2, val: d => new Set(d.map(p => p.lg)).size },
@@ -404,7 +427,7 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     { id: 'w8', name: 'Win 8 picks', goal: 8, val: (d, w) => w.length },
     { id: 'w20', name: 'Make 20 picks', goal: 20, val: d => d.length },
     { id: 'w3l', name: 'Win in 3 different leagues', goal: 3, val: (d, w) => new Set(w.map(p => p.lg)).size },
-    { id: 'wdog', name: 'Win 4 underdog picks', goal: 4, val: (d, w) => w.filter(p => !isTotal(p) && p.line > 0).length },
+    { id: 'wdog', name: 'Win 4 underdog picks', goal: 4, val: (d, w) => w.filter(isDog).length },
     { id: 'wlock', name: 'Win 2 Locks', goal: 2, val: (d, w) => w.filter(p => p.conf === 3).length },
   ];
   const choose = (arr, n, seed) => arr.map(x => [hash(seed + x.id), x]).sort((a, b) => a[0] - b[0]).slice(0, n).map(x => x[1]);
@@ -430,5 +453,5 @@ const tot = isTotal(p), et = etParts(p.date), h = +et.hour, L = LEAGUES[p.lg];
     return rec.z >= 0 ? (1 - erf) / 2 : 1 - (1 - erf) / 2;
   }
 
-  return { isTotal, gameOf, edge, LEAGUES, CONF, RANKS, RIVALS, ACHIEVEMENTS, profit, implied, toAmerican, fair, margin, grade, settled, decided, byTime, units, record, recText, levelFor, levelCost, rankIndex, streakBoost, comboDec, comboState, replay, rivals, flip, favSide, splits, teams, insights, reads, achievements, facts, quests, localDay, weekOf, slate, luck, hash, other, teamThe };
+  return { isTotal, isML, isSpread, typeOf, ML_FROM, HEAVY, heavy, isFav, isDog, mlOdds, mlOpp, winXp, by, result, gameOf, edge, LEAGUES, CONF, RANKS, RIVALS, ACHIEVEMENTS, profit, implied, toAmerican, fair, margin, grade, settled, decided, byTime, units, record, recText, levelFor, levelCost, rankIndex, streakBoost, comboDec, comboState, replay, rivals, flip, favSide, splits, teams, insights, reads, achievements, facts, quests, localDay, weekOf, slate, luck, hash, other, teamThe };
 });

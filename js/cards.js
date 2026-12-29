@@ -93,7 +93,7 @@ const Cards = (() => {
 
   /* ---------- packs from picks: worked out from the record, so they can't drift ---------- */
   function earnedPacks(picks) {
-    const w = picks.filter(p => p.res === 'W'), lean = w.filter(p => p.conf === 1).length;
+    const w = picks.filter(p => p.res === 'W' && !(p.mk === 'm' && p.odds < -300)), lean = w.filter(p => p.conf === 1).length;
     return { bronze: Math.floor(lean / 3), silver: w.filter(p => p.conf === 2).length + 1, gold: w.filter(p => p.conf === 3).length, toNext: 3 - (lean % 3) };
   }
   function waiting(state) {

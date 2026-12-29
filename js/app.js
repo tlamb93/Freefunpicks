@@ -14,7 +14,7 @@
     if (o && o.app === 'freefunpicks' && o.data) o = o.data;
     if (!o || typeof o !== 'object' || !Array.isArray(o.picks)) return null;
     b.name = String(o.name || '').slice(0, 24);
-    b.picks = o.picks.filter(p => p && p.id && E.LEAGUES[p.lg] && !isNaN(new Date(p.date)) && ['home', 'away', 'over', 'under'].includes(p.side) && isFinite(p.line) && isFinite(p.odds) && E.CONF[p.conf] && p.home && p.away).map(p => ({ ...p, _t: undefined, ln: p.ln && typeof p.ln === 'object' ? Object.fromEntries(['hl', 'ho', 'ao', 't', 'oo', 'uo'].map(k => [k, typeof p.ln[k] === 'number' ? p.ln[k] : null])) : undefined, _tp: undefined }));
+    b.picks = o.picks.filter(p => p && p.id && E.LEAGUES[p.lg] && !isNaN(new Date(p.date)) && (p.mk === 'm' ? ['home', 'away', 'draw'] : ['home', 'away', 'over', 'under']).includes(p.side) && isFinite(p.line) && isFinite(p.odds) && E.CONF[p.conf] && p.home && p.away).map(p => ({ ...p, _t: undefined, ln: p.ln && typeof p.ln === 'object' ? Object.fromEntries(['hl', 'ho', 'ao', 't', 'oo', 'uo', 'mh', 'ma', 'md'].map(k => [k, typeof p.ln[k] === 'number' ? p.ln[k] : null])) : undefined, _tp: undefined }));
     b.combos = Array.isArray(o.combos) ? o.combos.filter(c => c && Array.isArray(c.legs)) : [];
     for (const k of ['claims', 'equip', 'seen']) if (o[k] && typeof o[k] === 'object') b[k] = o[k];
     b.owned = Array.isArray(o.owned) ? o.owned : [];
@@ -53,7 +53,7 @@
     for (const o of S.owned) { const [c, i] = o.split(':'), it = Art.cats[c] && Art.cats[c].find(x => x.id === i); if (it) coins -= it.get.cost || 0; }
     if (S.cards) coins += S.cards.earned - S.cards.spent;
     const on = {};
-    for (const p of S.picks) (on[E.gameOf(p)] = on[E.gameOf(p)] || {})[E.isTotal(p) ? 't' : 's'] = p;
+    for (const p of S.picks) (on[E.gameOf(p)] = on[E.gameOf(p)] || {})[E.typeOf(p)] = p;
     D = { r, ach, coins, on, byId: Object.fromEntries(S.picks.map(p => [p.id, p])) };
   }
   const worn = cat => { const id = S.equip[cat] || Art.defaults[cat], it = Art.find(cat, id); return it.id; };
@@ -99,7 +99,7 @@
           let g = c.games.find(x => x.id === E.gameOf(p));
           if (!g) { try { g = await Data.summary(lg, E.gameOf(p)); } catch (e) { g = null; } }
           if (!g) continue;
-          if (g.done && g.hs != null && g.as != null) { p.hs = g.hs; p.as = g.as; p.res = E.grade(p.side, p.line, g.hs, g.as); p.live = undefined; fresh.push(p); }
+          if (g.done && g.hs != null && g.as != null) { p.hs = g.hs; p.as = g.as; p.res = E.result(p, g.hs, g.as); p.live = undefined; fresh.push(p); }
           else if (g.gone || (g.state === 'off' && Date.now() - new Date(p.date) > 3 * 864e5)) { p.res = 'V'; moved = true; }
           else if (g.state === 'pre' && g.date !== p.date) { p.date = g.date; moved = true; }
         }
@@ -109,18 +109,19 @@
       /* The odds from before the game, for the scoreboard. Picks made before this was saved look them up once. */
       for (const p of S.picks.filter(p => !p.res && !p.ln).slice(0, 8)) {
         const g = findGame(E.gameOf(p));
-        if (g && g.state === 'pre' && (g.line || g.total)) p.ln = linesOf(g);
+        if (g && g.state === 'pre' && (g.line || g.total || g.ml)) p.ln = linesOf(g);
         else if (new Date(p.date) <= NOW()) { try { const s = await Data.summary(p.lg, E.gameOf(p)); p.ln = (s && s.ln) || {}; } catch (e) { break; } }
         save();
       }
       /* closing lines, a few at a time */
       for (const p of S.picks.filter(p => E.settled(p) && p.closeLine === undefined).slice(-10)) {
+        if (E.isML(p)) { p.closeLine = null; save(); continue; }
         try { const s = await Data.summary(p.lg, E.gameOf(p)); p.closeLine = !s ? null : E.isTotal(p) ? s.closeTotal : s.close == null ? null : p.side === 'home' ? s.close : -s.close || 0; } catch (e) { break; }
         save();
       }
     } finally { settling = false; }
   }
-  const linesOf = g => ({ ...(g.line ? { hl: g.line.hl, ho: g.line.ho, ao: g.line.ao } : {}), ...(g.total ? { t: g.total.line, oo: g.total.oo, uo: g.total.uo } : {}) });
+  const linesOf = g => ({ ...(g.line ? { hl: g.line.hl, ho: g.line.ho, ao: g.line.ao } : {}), ...(g.total ? { t: g.total.line, oo: g.total.oo, uo: g.total.uo } : {}), ...(g.ml || {}) });
   const fxColors = () => { const v = Art.look(Art.find('themes', worn('themes'))).v; return [v[5], v[7], v[2], v[5], v[3]]; };
   function celebrate(fresh, before) {
     const r = D.r, w = fresh.filter(p => p.res === 'W').length, l = fresh.filter(p => p.res === 'L').length, gain = r.xp - before.xp, news = newUnlocks();
@@ -143,11 +144,11 @@
   const time = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const dateShort = iso => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
   const usedConf = (c, day, not) => S.picks.filter(p => p.conf === c && p.id !== not && p.res !== 'V' && E.slate(p.date) === day).length;
-  const winXp = (odds, c) => Math.round(100 * E.profit(odds) * c);
+  const winXp = (odds, c) => E.winXp(odds, c);
   const cap = s => s[0].toUpperCase() + s.slice(1);
   const canEdit = p => !p.res && new Date(p.date) > NOW() && !S.sample;
-  /* "Giants +6.5", or "Over 44.5" */
-  const say = (p, short) => (E.isTotal(p) ? (short ? p.side[0].toUpperCase() : cap(p.side)) + ' ' + p.line : (short ? p[p.side].ab : p[p.side].nm) + ' ' + lineText(p.line));
+  /* "Giants +6.5", "Over 44.5" or "Giants money line" */
+  const say = (p, short) => (E.isML(p) ? (p.side === 'draw' ? (short ? `${p.away.ab}-${p.home.ab} draw` : 'Draw') : short ? p[p.side].ab + ' ML' : p[p.side].nm + ' money line') : E.isTotal(p) ? (short ? p.side[0].toUpperCase() : cap(p.side)) + ' ' + p.line : (short ? p[p.side].ab : p[p.side].nm) + ' ' + lineText(p.line));
   const matchup = p => p.away.nm + (p.neutral ? ' vs ' : ' at ') + p.home.nm;
 
   function gameCard(g, tag) {
@@ -160,30 +161,32 @@
       return `<div class="tr">${badge(t)}<span class="ab">${t.rk ? `<i>${t.rk}</i>` : ''}${esc(t.ab)}</span>${started ? `<span class="sc ${mine < theirs ? 'lo' : ''}">${mine}</span>` : o(s, sp[0], sp[1], on.s, t.full || t.nm)}</div>`;
     };
     const tp = T ? [T.line, T.oo, T.uo] : on.t ? [on.t.line, on.t.side === 'over' ? on.t.odds : on.t.oppOdds, on.t.side === 'under' ? on.t.odds : on.t.oppOdds] : [null];
-    const mine = [on.s, on.t].filter(Boolean).map(p => open && canEdit(p) ? `<button class="mine" data-a="edit" data-id="${esc(p.id)}"><span>${esc(say(p, 1))}</span><b>${E.CONF[p.conf].name} ›</b></button>` : `<div class="mine st"><span>${esc(say(p, 1))}</span><b>${verdict(p, g)}</b></div>`).join('');
-    return `<article class="g ${mine ? 'on' : ''} ${g.state === 'in' ? 'gl' : ''}"><div class="gh"><span class="${g.state === 'in' ? 'now' : ''}">${g.state === 'in' ? '<i class="lv">Live</i>' : ''}${esc(status)}</span><span>${esc(tag ? E.LEAGUES[g.lg].name : L && L.est && open ? 'Est. price' : open ? g.tv : '')}</span></div><p class="mu" title="${esc(matchup(g))}">${esc(matchup(g))}</p>${row('away')}${row('home')}${started ? '' : `<div class="ou">${o('over', tp[0], tp[1], on.t, 'Over')}${o('under', tp[0], tp[2], on.t, 'Under')}</div>`}${mine}</article>`;
+    const ml = g.ml || (on.m && on.m.ln && on.m.ln.mh != null ? on.m.ln : null), mo = s => { const my = on.m && on.m.side === s, odds = my ? on.m.odds : E.mlOdds(ml, s), nm = s === 'draw' ? 'Draw' : g[s].ab; return `<button class="o" data-a="pick" data-id="${esc(g.id)}" data-s="${s}" data-m="m" aria-pressed="${!!my}" ${open ? '' : 'disabled'} aria-label="${esc(s === 'draw' ? 'Draw' : (g[s].full || g[s].nm) + ' money line')}, ${sgn(odds)}">${esc(nm)}<small>${sgn(odds)}</small></button>`; };
+    const mine = [on.s, on.t, on.m].filter(Boolean).map(p => open && canEdit(p) ? `<button class="mine" data-a="edit" data-id="${esc(p.id)}"><span>${esc(say(p, 1))}</span><b>${E.CONF[p.conf].name} ›</b></button>` : `<div class="mine st"><span>${esc(say(p, 1))}</span><b>${verdict(p, g)}</b></div>`).join('');
+    return `<article class="g ${mine ? 'on' : ''} ${g.state === 'in' ? 'gl' : ''}"><div class="gh"><span class="${g.state === 'in' ? 'now' : ''}">${g.state === 'in' ? '<i class="lv">Live</i>' : ''}${esc(status)}</span><span>${esc(tag ? E.LEAGUES[g.lg].name : L && L.est && open ? 'Est. price' : open ? g.tv : '')}</span></div><p class="mu" title="${esc(matchup(g))}">${esc(matchup(g))}</p>${row('away')}${row('home')}${started ? '' : `<div class="ou">${o('over', tp[0], tp[1], on.t, 'Over')}${o('under', tp[0], tp[2], on.t, 'Under')}</div>${ml ? `<p class="mlh">Money line</p><div class="ou ${ml.md != null ? 'n3' : ''}">${mo('away')}${ml.md != null ? mo('draw') : ''}${mo('home')}</div>` : ''}`}${mine}</article>`;
   }
   /* Short state of a pick against a live or final score. */
   function verdict(p, g) {
     if (p.res) return `<span class="${p.res === 'W' ? 'w' : p.res === 'L' ? 'l' : ''}">${{ W: 'Won', L: 'Lost', P: 'Push', V: 'Void' }[p.res]}</span>`;
     if (!g || g.state !== 'in' || g.hs == null) return 'Pending';
-    const m = E.margin(p.side, p.line, g.hs, g.as);
+    const m = E.by(p, g.hs, g.as);
+    if (E.isML(p) && (p.side === 'draw' || !m)) return `<span class="${{ W: 'w', L: 'l' }[E.result(p, g.hs, g.as)] || ''}">${g.hs === g.as ? 'Tied' : 'Not tied'}</span>`;
     if (p.side === 'over') return m > 0 ? '<span class="w">Over</span>' : `Needs ${Math.floor(-m) + 1}`;
     if (p.side === 'under') return m < 0 ? '<span class="l">Over</span>' : `${m} left`;
     return m > 0 ? `<span class="w">Up ${m}</span>` : m < 0 ? `<span class="l">Down ${-m}</span>` : 'Even';
   }
   function ticket(p) {
-    const g = p.res ? null : findGame(E.gameOf(p)), started = new Date(p.date) <= NOW(), pts = D.r.perPick[p.id], tot = E.isTotal(p);
-    const m = p.res && p.res !== 'V' ? Math.abs(E.margin(p.side, p.line, p.hs, p.as)) : 0;
-    const line = p.res === 'V' ? 'Called off, so it does not count.' : p.res ? `${esc(p.away.ab)} ${p.as}, ${esc(p.home.ab)} ${p.hs}. ${p.res === 'P' ? 'Landed on the number.' : (p.res === 'W' ? 'Won' : 'Lost') + ' by ' + m + '.'}` : started ? (g && g.hs != null && g.state === 'in' ? `<b>${esc(g.away.ab)} ${g.as}, ${esc(g.home.ab)} ${g.hs}</b><br>${esc(g.detail)}` : 'Waiting for the score') : `${dateShort(p.date)}, ${time(p.date)}`;
+    const g = p.res ? null : findGame(E.gameOf(p)), started = new Date(p.date) <= NOW(), pts = D.r.perPick[p.id], tot = E.isTotal(p) || p.side === 'draw';
+    const m = p.res && p.res !== 'V' ? Math.abs(E.by(p, p.hs, p.as)) : 0;
+    const line = p.res === 'V' ? 'Called off, so it does not count.' : p.res ? `${esc(p.away.ab)} ${p.as}, ${esc(p.home.ab)} ${p.hs}. ${p.res === 'P' ? E.isML(p) ? 'Ended in a tie.' : 'Landed on the number.' : (p.res === 'W' ? 'Won' : 'Lost') + (m ? ' by ' + m : '') + '.'}` : started ? (g && g.hs != null && g.state === 'in' ? `<b>${esc(g.away.ab)} ${g.as}, ${esc(g.home.ab)} ${g.hs}</b><br>${esc(g.detail)}` : 'Waiting for the score') : `${dateShort(p.date)}, ${time(p.date)}`;
     const tag = p.res ? `<span class="stamp ${p.res}">${{ W: 'Won', L: 'Lost', P: 'Push', V: 'Void' }[p.res]}</span>` : started ? `<b style="color:var(--ink)">${verdict(p, g)}</b>` : canEdit(p) && !ui.combo ? `<button class="stamp o" data-a="edit" data-id="${esc(p.id)}">${E.CONF[p.conf].name}</button>` : `<span class="stamp o">${E.CONF[p.conf].name}</span>`;
     return `<article class="tk ${worn('tickets')}"><div class="t1"><span>${E.LEAGUES[p.lg].name}${p.res ? ' ' + dateShort(p.date) : ''}</span>${tag}</div><h3>${tot ? '' : badge(p[p.side])}<span>${esc(say(p))}</span></h3><p class="soft">${esc(matchup(p))}</p><p>${line}</p><p class="soft">${sgn(p.odds)}${pts ? `, +${pts.xp} points` : p.res ? '' : `, wins ${winXp(p.odds, p.conf)}`}</p>${canEdit(p) ? (ui.combo ? `<button class="chip" data-a="leg" data-id="${esc(p.id)}" aria-pressed="${ui.combo.includes(p.id)}">${ui.combo.includes(p.id) ? 'Added' : 'Add'}</button>` : `<button class="chip" data-a="edit" data-id="${esc(p.id)}">Edit</button>`) : ''}</article>`;
   }
   const deck = list => `<div class="gg">${list.map(ticket).join('')}</div>`;
   function editSheet(id) {
     const p = D.byId[id]; if (!p || !canEdit(p)) return;
-    const day = E.slate(p.date), g = findGame(E.gameOf(p)), L = g && (E.isTotal(p) ? g.total : g.line), now = !L ? p.line : E.isTotal(p) ? L.line : (p.side === 'home' ? L.hl : -L.hl || 0);
-    modal(`<h2>${esc(say(p))}</h2><p class="soft">${esc(matchup(p))}, ${dateShort(p.date)} at ${time(p.date)}. Your price is ${sgn(p.odds)}.</p>${now !== p.line ? `<p class="small" style="margin-top:6px">The line is now ${E.isTotal(p) ? now : lineText(now)}, so your number is ${E.edge(p, now) > 0 ? 'better' : 'worse'}.</p>` : ''}<div class="opt" role="group" aria-label="Confidence">${[1, 2, 3].map(c => { const left = E.CONF[c].max - usedConf(c, day, p.id); return `<button data-a="conf" data-id="${esc(p.id)}" data-c="${c}" aria-pressed="${p.conf === c}" ${left > 0 ? '' : 'disabled'}>${E.CONF[c].name}<small>${left <= 0 ? 'None left that day' : c === 1 ? 'Standard pick' : c === 2 ? `Counts double, ${left} left that day` : 'Counts triple, one a day'}</small><span>+${winXp(p.odds, c)}</span></button>`; }).join('')}</div><div class="btns"><button class="btn alt" data-a="drop" data-id="${esc(p.id)}">Remove pick</button></div>`);
+    const day = E.slate(p.date), g = findGame(E.gameOf(p)), ml = E.isML(p), L = g && (ml ? null : E.isTotal(p) ? g.total : g.line), price = ml && g && g.ml ? E.mlOdds(g.ml, p.side) : p.odds, now = !L ? p.line : E.isTotal(p) ? L.line : (p.side === 'home' ? L.hl : -L.hl || 0);
+    modal(`<h2>${esc(say(p))}</h2><p class="soft">${esc(matchup(p))}, ${dateShort(p.date)} at ${time(p.date)}. Your price is ${sgn(p.odds)}.</p>${now !== p.line ? `<p class="small" style="margin-top:6px">The line is now ${E.isTotal(p) ? now : lineText(now)}, so your number is ${E.edge(p, now) > 0 ? 'better' : 'worse'}.</p>` : ''}${price !== p.odds ? `<p class="small" style="margin-top:6px">The price is now ${sgn(price)}, so yours is ${E.profit(p.odds) > E.profit(price) ? 'better' : 'worse'}.</p>` : ''}${E.heavy(p) ? `<p class="small" style="margin-top:6px">Money lines past ${E.HEAVY} stay at Lean and don't count toward streaks or packs.</p>` : ''}<div class="opt" role="group" aria-label="Confidence">${[1, 2, 3].map(c => { const no = c > 1 && E.heavy(p), left = no ? 0 : E.CONF[c].max - usedConf(c, day, p.id); return `<button data-a="conf" data-id="${esc(p.id)}" data-c="${c}" aria-pressed="${p.conf === c}" ${left > 0 ? '' : 'disabled'}>${E.CONF[c].name}<small>${no ? 'Not at this price' : left <= 0 ? 'None left that day' : c === 1 ? 'Standard pick' : c === 2 ? `Counts double, ${left} left that day` : 'Counts triple, one a day'}</small><span>+${winXp(p.odds, c)}</span></button>`; }).join('')}</div><div class="btns"><button class="btn alt" data-a="drop" data-id="${esc(p.id)}">Remove pick</button></div>`);
   }
 
   /* ---------- Play ---------- */
@@ -191,7 +194,7 @@
     const t = TODAY(), days = Array.from({ length: 10 }, (_, i) => dayAdd(t, i - 1)), b = boards[ui.day] || {}, mine = g => !!D.on[g.id];
     const label = d => (d === t ? 'Today' : new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }));
     let h = `<div class="x-row days" role="group" aria-label="Day">${days.map(d => `<button class="day" data-a="day" data-d="${d}" aria-pressed="${d === ui.day}">${label(d)}<small>${+d.slice(5, 7)}/${+d.slice(8)}</small></button>`).join('')}</div>`;
-    const count = l => ((b[l] || {}).games || []).filter(g => g.line || g.total || mine(g)).length;
+    const count = l => ((b[l] || {}).games || []).filter(g => g.line || g.total || g.ml || mine(g)).length;
     h += `<div class="x-row lgs" role="group" aria-label="League"><button data-a="lg" data-l="all" aria-pressed="${ui.lg === 'all'}">All</button>${Object.keys(E.LEAGUES).map(l => `<button data-a="lg" data-l="${l}" aria-pressed="${ui.lg === l}">${E.LEAGUES[l].name}${count(l) ? `<span>${count(l)}</span>` : ''}</button>`).join('')}</div>`;
     if (window.SNAPSHOT) h += `<div class="banner"><span>Preview with lines saved ${esc(window.SNAPSHOT.label)}</span></div>`;
     if (!S.sample && !S.claims['g:' + E.localDay(new Date())]) h += '<div class="banner"><span>Daily coins are ready</span><button data-a="gift">Collect</button></div>';
@@ -202,7 +205,7 @@
       const c = b[l] || {}; if (!c.games) { if (c.err) err.push(E.LEAGUES[l].name); else busy = true; continue; }
       if (!c.games.length) continue;
       const isOpen = g => g.state === 'pre' && new Date(g.date) > NOW(), live = g => g.state === 'in';
-      const on = c.games.filter(g => mine(g) || live(g) && l !== 'cbb' || ((g.line || g.total) && isOpen(g))), rest = c.games.filter(g => !on.includes(g));
+      const on = c.games.filter(g => mine(g) || live(g) && l !== 'cbb' || ((g.line || g.total || g.ml) && isOpen(g))), rest = c.games.filter(g => !on.includes(g));
       any = true; show.push(...on); more.push(...rest);
     }
     /* Everything flows through one grid: live first, then by league and start time, finished last. */
@@ -223,7 +226,7 @@
     const open = S.picks.filter(p => !p.res).sort(E.byTime), done = S.picks.filter(p => p.res).sort(E.byTime).reverse();
     let h = `<h1>Picks</h1>${S.sample ? sampleBar() + '<br>' : ''}${seg('pt', ui.picks, [['open', 'Scoreboard ' + board.count()], ['done', 'Settled ' + done.length], ['combos', 'Combos ' + S.combos.length]])}`;
     if (ui.picks === 'open') {
-      h += ui.combo ? deck(open.filter(canEdit)) : board.view() || '<div class="empty"><b>Nothing on the board</b>Go to Play and tap a spread or a total. Every game you pick shows up here.</div>';
+      h += ui.combo ? deck(open.filter(canEdit)) : board.view() || '<div class="empty"><b>Nothing on the board</b>Go to Play and tap a spread, a total or a money line. Every game you pick shows up here.</div>';
       if (open.filter(canEdit).length > 1 && !ui.combo) h += '<div class="banner" style="margin:10px 0 0"><span>Link 2 to 6 picks for bonus points</span><button data-a="combo">Build a combo</button></div>';
       if (ui.combo) { const legs = ui.combo.map(i => D.byId[i]).filter(Boolean); h += `<div class="mult"><span>${plural(legs.length, 'leg')}${legs.length > 1 ? ', +' + nice(Math.min(2500, 25 * E.comboDec(legs))) : ''}</span><span><button class="chip" style="color:var(--ink)" data-a="nocombo">Cancel</button> <button class="btn" data-a="lockcombo" ${legs.length > 1 ? '' : 'disabled'}>Save</button></span></div>`; }
     } else if (ui.picks === 'done') h += done.length ? deck(done.slice(0, ui.more || 40)) + (done.length > (ui.more || 40) ? '<div class="btns"><button class="btn alt" data-a="more">Show more</button></div>' : '') : '<div class="empty"><b>Nothing settled yet</b>Results land here when your games go final.</div>';
@@ -232,24 +235,26 @@
   }
 
   /* ---------- Stats ---------- */
-  const inScope = () => { const now = NOW().getTime(); return S.picks.filter(p => (!ui.lg2 || p.lg === ui.lg2) && (!ui.mk || (ui.mk === 't') === E.isTotal(p)) && (ui.stat === 'all' || now - new Date(p.date) < +ui.stat * 864e5)); };
+  const inScope = () => { const now = NOW().getTime(); return S.picks.filter(p => (!ui.lg2 || p.lg === ui.lg2) && (!ui.mk || ui.mk === E.typeOf(p)) && (ui.stat === 'all' || now - new Date(p.date) < +ui.stat * 864e5)); };
   const recRow = (name, rec, attr, pic) => `<${attr ? 'button' : 'div'} class="r" ${attr || ''}><span class="n">${pic || ''}<span>${esc(name)}</span></span><span class="v">${E.recText(rec)}</span><span class="p">${pct(rec)}</span><span class="cov"><i class="${rec.pct < 0.524 ? 'b' : ''}" style="width:${(rec.pct || 0) * 100}%"></i></span></${attr ? 'button' : 'div'}>`;
   const strengthText = ['', 'Early sign', 'Building', 'Strong pattern'];
   let insList = [];
   const sel = (id, name, cur, list) => `<select id="${id}" aria-label="${name}">${list.map(x => `<option value="${x[0]}" ${String(x[0]) === String(cur || '') ? 'selected' : ''}>${x[1]}</option>`).join('')}</select>`;
   function viewStats() {
     const list = inScope(), done = list.filter(E.settled).sort(E.byTime), rec = E.record(done);
-    let h = `<h1>Stats</h1>${S.sample ? sampleBar() : ''}<div class="filters">${sel('f-time', 'Time', ui.stat, [['all', 'All time'], [7, '7 days'], [30, '30 days'], [90, '90 days']])}${sel('f-lg', 'League', ui.lg2, [['', 'Leagues']].concat(Object.keys(E.LEAGUES).map(l => [l, E.LEAGUES[l].name])))}${sel('f-mk', 'Bet type', ui.mk, [['', 'All bets'], ['s', 'Spreads'], ['t', 'Totals']])}</div>`;
-    if (!done.length) return h + `<div class="empty"><b>No results ${S.picks.some(E.settled) ? 'in this view' : 'yet'}</b>Once your picks settle, this page finds what you're good and bad at: teams, leagues, overs and unders, spread sizes, days of the week and hundreds of combinations.${S.sample ? '' : '<div class="btns" style="justify-content:center"><button class="btn" data-a="sample">See a sample season</button></div>'}</div>`;
+    let h = `<h1>Stats</h1>${S.sample ? sampleBar() : ''}<div class="filters">${sel('f-time', 'Time', ui.stat, [['all', 'All time'], [7, '7 days'], [30, '30 days'], [90, '90 days']])}${sel('f-lg', 'League', ui.lg2, [['', 'Leagues']].concat(Object.keys(E.LEAGUES).map(l => [l, E.LEAGUES[l].name])))}${sel('f-mk', 'Bet type', ui.mk, [['', 'All bets'], ['s', 'Spreads'], ['t', 'Over/unders'], ['m', 'Money lines']])}</div>`;
+    if (!done.length) return h + `<div class="empty"><b>No results ${S.picks.some(E.settled) ? 'in this view' : 'yet'}</b>Once your picks settle, this page finds what you're good and bad at: teams, leagues, overs and unders, money lines, spread sizes, days of the week and hundreds of combinations.${S.sample ? '' : '<div class="btns" style="justify-content:center"><button class="btn" data-a="sample">See a sample season</button></div>'}</div>`;
     h += '<div style="height:12px"></div>' + seg('sv', ui.sv, [['over', 'Overview'], ['pat', 'Patterns'], ['team', 'Teams'], ['field', 'Compare']]);
     return h + { over: statOver, pat: statPat, team: statTeam, field: statField }[ui.sv](list, done, rec);
   }
   function statOver(list, done, rec) {
     const r = E.replay({ picks: list, combos: [], claims: {} }), last = done.slice(-12), clv = done.filter(p => p.closeLine != null), av = clv.length ? clv.reduce((s, p) => s + E.edge(p, p.closeLine), 0) / clv.length : null;
-    const mg = p => E.margin(p.side, p.line, p.hs, p.as), dec = done.filter(E.decided), hi = dec.slice().sort((a, b) => mg(b) - mg(a))[0], lo = dec.slice().sort((a, b) => mg(a) - mg(b))[0], bad = dec.filter(p => p.res === 'L').sort((a, b) => mg(b) - mg(a))[0], long = dec.filter(p => p.res === 'W').sort((a, b) => b.odds - a.odds)[0];
-    const sp = E.record(done.filter(p => !E.isTotal(p))), ou = E.record(done.filter(E.isTotal));
-    return `<div class="big"><b>${E.recText(rec)}</b><span class="soft">${pct(rec)} won. Break-even is 52.4%.</span></div><div class="form" aria-label="Last ${last.length} results, newest last">${last.map(p => `<i class="${p.res}">${p.res}</i>`).join('')}</div>
-<div class="kp">${[[E.recText(sp), 'Spreads'], [E.recText(ou), 'Totals'], [un(rec.units), 'Units'], [rec.roi == null ? '–' : un(rec.roi * 100) + '%', 'Return per pick'], [av == null ? '–' : un(av), 'Points vs close'], [r.streak ? 'W' + r.streak : r.cold ? 'L' + r.cold : '–', 'Streak'], ['W' + r.best, 'Best run'], ['L' + r.worst, 'Worst run'], [r.comboWins || (S.combos.length ? S.combos.filter(c => E.comboState(c, D.byId).res === 'W').length : 0), 'Combos won']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>
+    const mg = p => E.by(p, p.hs, p.as), all = done.filter(E.decided), dec = all.filter(p => !E.isML(p)), hi = dec.slice().sort((a, b) => mg(b) - mg(a))[0], lo = dec.slice().sort((a, b) => mg(a) - mg(b))[0], bad = dec.filter(p => p.res === 'L').sort((a, b) => mg(b) - mg(a))[0], long = all.filter(p => p.res === 'W').sort((a, b) => b.odds - a.odds)[0];
+    const kinds = [['s', 'Spread'], ['t', 'O/U'], ['m', 'Money line']].filter(k => !ui.mk || k[0] === ui.mk).map(k => [k[1], E.record(done.filter(p => E.typeOf(p) === k[0]))]);
+    /* What these picks would need to win to break even, from the prices taken. */
+    const even = all.length ? all.reduce((s, p) => s + E.implied(p.odds), 0) / all.length : 110 / 210;
+    return `<div class="big"><b>${E.recText(rec)}</b><span class="soft">${pct(rec)} won. Break-even at your odds is ${(even * 100).toFixed(1)}%.</span></div><div class="rt" aria-label="Record by bet type">${kinds.map(([n, r]) => `<div><span>${n}</span><b>${E.recText(r)}</b><i>${r.pct == null ? 'No results' : pct(r) + ' won'}</i></div>`).join('')}</div><div class="form" aria-label="Last ${last.length} results, newest last">${last.map(p => `<i class="${p.res}">${p.res}</i>`).join('')}</div>
+<div class="kp">${[[un(rec.units), 'Units'], [rec.roi == null ? '–' : un(rec.roi * 100) + '%', 'Return per pick'], [av == null ? '–' : un(av), 'Points vs close'], [r.streak ? 'W' + r.streak : r.cold ? 'L' + r.cold : '–', 'Streak'], ['W' + r.best, 'Best run'], ['L' + r.worst, 'Worst run'], [r.comboWins || (S.combos.length ? S.combos.filter(c => E.comboState(c, D.byId).res === 'W').length : 0), 'Combos won'], [rec.n, 'Picks settled'], [all.length ? sgn(E.toAmerican(even)) : '–', 'Average odds']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>
 ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curve"><svg role="img" aria-label="Running total of units, now ${un(rec.units)}"></svg><div class="tip"></div></div>` : ''}${calendar(done)}
 <h2>Record book</h2><div class="gg">${[['Biggest win', hi && hi.res === 'W' && hi], ['Closest loss', bad], ['Worst miss', lo && lo.res === 'L' && lo], ['Longest odds won', long]].filter(x => x[1]).map(x => `<div><p class="small soft" style="margin-bottom:5px">${x[0]}</p>${ticket(x[1])}</div>`).join('')}</div>`;
   }
@@ -298,8 +303,8 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
   function teamSheet(key) {
     const t = E.teams(inScope()).find(x => x.key === key); if (!t) return;
     const the = E.teamThe(t.lg, t.nm), better = t.recOn.d >= 3 && t.recVs.d >= 3 ? (t.recOn.pct > t.recVs.pct ? `You read ${the} better when you back them.` : t.recOn.pct < t.recVs.pct ? `You read ${the} better when you pick against them.` : '') : '';
-    const h = E.record(t.on.filter(p => !p.neutral && p.side === 'home')), a = E.record(t.on.filter(p => !p.neutral && p.side === 'away')), f = E.record(t.on.filter(p => p.line < 0)), d = E.record(t.on.filter(p => p.line > 0)), ov = E.record(t.totals.filter(p => p.side === 'over')), ud = E.record(t.totals.filter(p => p.side === 'under'));
-    modal(`<h2>${esc(t.nm)}</h2><p class="soft">${E.LEAGUES[t.lg].name}. ${esc(better)}${t.avgCover != null ? ` When you back them they finish ${Math.abs(t.avgCover).toFixed(1)} ${t.avgCover >= 0 ? 'ahead of' : 'behind'} the spread on average.` : ''}</p><div class="rows" style="margin:14px 0">${[['Picking them', t.recOn], ['Picking against them', t.recVs], ['Backing at home', h], ['Backing on the road', a], ['Backing as favorites', f], ['Backing as underdogs', d], ['Overs in their games', ov], ['Unders in their games', ud]].filter(x => x[1].n).map(x => recRow(x[0], x[1])).join('')}</div>${deck(t.all.slice().reverse().slice(0, 24))}`);
+    const h = E.record(t.on.filter(p => !p.neutral && p.side === 'home')), a = E.record(t.on.filter(p => !p.neutral && p.side === 'away')), f = E.record(t.on.filter(E.isFav)), d = E.record(t.on.filter(E.isDog)), ov = E.record(t.totals.filter(p => p.side === 'over')), ud = E.record(t.totals.filter(p => p.side === 'under'));
+    modal(`<h2>${esc(t.nm)}</h2><p class="soft">${E.LEAGUES[t.lg].name}. ${esc(better)}${t.avgCover != null ? ` When you back them they finish ${Math.abs(t.avgCover).toFixed(1)} ${t.avgCover >= 0 ? 'ahead of' : 'behind'} the spread on average.` : ''}</p><div class="rows" style="margin:14px 0">${[['Picking them', t.recOn], ['Picking against them', t.recVs], ['Backing at home', h], ['Backing on the road', a], ['Backing as favorites', f], ['Backing as underdogs', d], ['Backing on the money line', E.record(t.on.filter(E.isML))], ['Overs in their games', ov], ['Unders in their games', ud]].filter(x => x[1].n).map(x => recRow(x[0], x[1])).join('')}</div>${deck(t.all.slice().reverse().slice(0, 24))}`);
   }
 
   /* ---------- Lineup ---------- */
@@ -340,7 +345,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     if (ui.rv !== 'me') return top + viewRewards();
     return top + `<div class="kp" style="margin-bottom:var(--gap)">${[[r.level, 'Level'], [E.RANKS[r.rank].name, 'Rank, rated ' + r.rating], [E.recText(rec), 'Record'], [by[0] ? E.LEAGUES[by[0].l].name : '–', by[0] ? 'Best league, ' + E.recText(by[0].rec) : 'Best league'], [T[0] ? esc(T[0].nm) : '–', T[0] ? 'Best team to read, ' + E.recText(T[0].rec) : 'Best team to read'], [nice(D.coins), 'Coins']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>
 <div class="card"><h3>Your name</h3><form id="nf" style="display:flex;gap:8px;margin-top:10px"><input id="nm" maxlength="24" value="${esc(S.name)}" placeholder="What should we call you?" aria-label="Your name" ${S.sample ? 'disabled' : ''}><button class="btn" ${S.sample ? 'disabled' : ''}>Save</button></form></div>
-<div class="card"><h3>How it works</h3><p style="margin-top:8px">Tap a spread or an over/under to pick it. You can take both in one game. In soccer, -0.5 means your team has to win and +0.5 means it wins or draws. Your number is locked in the moment you tap, and you can change your mind until the game starts. A win pays 100 points at even odds, more for risky prices and less for safe ones. Tap the pick to mark it Strong, which counts double (three a day), or Lock, which counts triple (one a day). Three wins in a row starts a streak bonus.</p><p style="margin-top:8px">Points set your level and never go down. Your rating sets your rank, and it moves both ways. Coins buy card packs and extras in the Locker. None of it is money.</p></div>
+<div class="card"><h3>How it works</h3><p style="margin-top:8px">Tap a spread, an over/under or a money line to pick it. You can take one of each in a game. A money line is just who wins, and it pays more for underdogs. In soccer you can also take the draw, and a draw loses for both teams. In other sports a tie is a push. Money lines past -300 stay at Lean and don't count toward streaks or packs. For a soccer spread, -0.5 means your team has to win and +0.5 means it wins or draws. Your number is locked in the moment you tap, and you can change your mind until the game starts. A win pays 100 points at even odds, more for risky prices and less for safe ones. Tap the pick to mark it Strong, which counts double (three a day), or Lock, which counts triple (one a day). Three wins in a row starts a streak bonus.</p><p style="margin-top:8px">Points set your level and never go down. Your rating sets your rank, and it moves both ways. Coins buy card packs and extras in the Locker. None of it is money.</p></div>
 <div class="card"><h3>Backup</h3><p style="margin-top:8px">One tap saves everything in one file: picks, record, levels, coins, cards, lineups, unlocks and settings. Keep it in Files or iCloud and restore it on any device.</p><p class="soft small" style="margin-top:8px">${store.backup ? `Last backup ${dateShort(store.backup.at)}, ${time(store.backup.at)}. ${plural(Math.max(0, store.picks.length - store.backup.n), 'new pick')} since.` : 'No backup yet.'}</p><div class="btns"><button class="btn" data-a="backup">Back up everything</button><button class="btn alt" data-a="restore">Restore</button>${hasUndo() ? '<button class="btn alt" data-a="undorestore">Undo last restore</button>' : ''}</div><p class="soft small" style="margin-top:12px">${saveOk ? 'Your picks are saved only on this device.' : '<b class="l">Saving is blocked on this device right now.</b>'} On an iPhone, add this site to your Home Screen from Safari's Share menu and use it from there. Picks made in a Safari tab don't carry over, so move them with a backup.</p></div>
 <div class="btns">${S.sample ? '' : '<button class="btn alt" data-a="sample">See a sample season</button>'}</div><p class="soft small" style="margin-top:16px">Lines and scores come from ESPN's public feed.</p>`;
   }
@@ -389,19 +394,19 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     pick(d) {
       if (S.sample) return toast('Exit the sample season to make picks');
       const g = findGame(d.id); if (!g) return;
-      const tot = d.s === 'over' || d.s === 'under', p = (D.on[g.id] || {})[tot ? 't' : 's'];
+      const ml = d.m === 'm', tot = d.s === 'over' || d.s === 'under', p = (D.on[g.id] || {})[ml ? 'm' : tot ? 't' : 's'];
       if (new Date(g.date) <= NOW()) { toast('That game has started'); return draw(); }
       if (p && p.side === d.s) { S.picks = S.picks.filter(x => x !== p); unCombo(p.id); return commit(); }
-      const L = tot ? g.total : g.line; if (!L) return toast('No line right now, so you can only remove this pick');
+      const L = ml ? g.ml : tot ? g.total : g.line; if (!L) return toast('No line right now, so you can only remove this pick');
       const h = d.s === 'home', ov = d.s === 'over', slim = t => ({ id: t.id, ab: t.ab, nm: t.nm, full: t.full, c: t.c, logo: t.logo, rk: t.rk });
-      const num = tot ? { line: L.line, odds: ov ? L.oo : L.uo, oppOdds: ov ? L.uo : L.oo, openLine: L.open } : { line: h ? L.hl : -L.hl || 0, odds: h ? L.ho : L.ao, oppOdds: h ? L.ao : L.ho, openLine: L.open == null ? null : h ? L.open : -L.open || 0 };
+      const num = ml ? { mk: 'm', line: 0, odds: E.mlOdds(L, d.s), oppOdds: E.mlOpp(L, d.s) } : tot ? { line: L.line, odds: ov ? L.oo : L.uo, oppOdds: ov ? L.uo : L.oo, openLine: L.open } : { line: h ? L.hl : -L.hl || 0, odds: h ? L.ho : L.ao, oppOdds: h ? L.ao : L.ho, openLine: L.open == null ? null : h ? L.open : -L.open || 0 };
       if (p) { S.picks = S.picks.filter(x => x !== p); unCombo(p.id); }
-      S.picks.push({ id: tot ? g.id + ':t' : g.id, gid: g.id, lg: g.lg, date: g.date, at: new Date().toISOString(), side: d.s, ...num, conf: p ? p.conf : 1, ln: linesOf(g), neutral: g.neutral, home: slim(g.home), away: slim(g.away) });
+      S.picks.push({ id: g.id + (ml ? ':m' : tot ? ':t' : ''), gid: g.id, lg: g.lg, date: g.date, at: new Date().toISOString(), side: d.s, ...num, conf: p && !(ml && E.mlOdds(L, d.s) < E.HEAVY) ? p.conf : 1, ln: linesOf(g), neutral: g.neutral, home: slim(g.home), away: slim(g.away) });
       if (S.picks.length === 1 && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       commit();
     },
     edit(d) { editSheet(d.id); },
-    conf(d) { const p = D.byId[d.id], c = +d.c; if (p && canEdit(p) && usedConf(c, E.slate(p.date), p.id) < E.CONF[c].max) { p.conf = c; close(); commit(); } },
+    conf(d) { const p = D.byId[d.id], c = +d.c; if (p && canEdit(p) && !(c > 1 && E.heavy(p)) && usedConf(c, E.slate(p.date), p.id) < E.CONF[c].max) { p.conf = c; close(); commit(); } },
     drop(d) { const p = D.byId[d.id]; if (p && canEdit(p)) { S.picks = S.picks.filter(x => x !== p); unCombo(d.id); close(); commit(); } },
     /* How the scoreboard is shown: saved with everything else. */
     bsize(d) { store.board.compact = !!d.v; save(); draw(); },
@@ -410,7 +415,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     bshut(d) { const b = store.board; b.shut = b.shut.includes(d.v) ? b.shut.filter(x => x !== d.v) : b.shut.concat(d.v); save(); draw(); const el = document.getElementById('sh-' + d.v); if (el) el.focus({ preventScroll: true }); },
     pt(d) { ui.picks = d.v; ui.combo = null; ui.more = 0; draw(); }, more() { ui.more = (ui.more || 40) + 60; draw(); },
     combo() { ui.combo = []; draw(); }, nocombo() { ui.combo = null; draw(); },
-    leg(d) { const i = ui.combo.indexOf(d.id); if (i >= 0) ui.combo.splice(i, 1); else if (ui.combo.length < 6) ui.combo.push(d.id); else toast('Six legs is the most'); draw(); },
+    leg(d) { const i = ui.combo.indexOf(d.id); if (i >= 0) ui.combo.splice(i, 1); else if (ui.combo.some(x => { const a = D.byId[x], b = D.byId[d.id]; return a && b && E.gameOf(a) === E.gameOf(b) && !E.isTotal(a) && !E.isTotal(b); })) toast('Use the spread or the money line from a game, not both'); else if (ui.combo.length < 6) ui.combo.push(d.id); else toast('Six legs is the most'); draw(); },
     lockcombo() {
       const legs = ui.combo.filter(i => D.byId[i] && new Date(D.byId[i].date) > NOW()); if (legs.length < 2) return toast('A combo needs two games that have not started');
       const k = legs.slice().sort().join(); if (S.combos.some(c => c.legs.slice().sort().join() === k)) return toast('You already have that combo');

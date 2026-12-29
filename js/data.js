@@ -36,6 +36,13 @@ const Data = (() => {
     return { line, oo, uo, open: pts(at('over', 'open').line) };
   }
 
+  /* Money line prices, home and away, plus the draw in soccer. All of them have to be posted. */
+  function money(o, lg) {
+    if (!o) return null;
+    const m = o.moneyline || {}, at = k => num(((m[k] || {}).close || {}).odds), mh = at('home'), ma = at('away'), md = Engine.LEAGUES[lg].soccer ? (at('draw') != null ? at('draw') : num((o.drawOdds || {}).moneyLine)) : null;
+    return validOdds(mh) && validOdds(ma) && (!Engine.LEAGUES[lg].soccer || validOdds(md)) ? { mh, ma, md } : null;
+  }
+
   function team(c, lg) {
     const t = c.team, college = lg === 'cfb' || lg === 'cbb', soccer = Engine.LEAGUES[lg].soccer, rk = c.curatedRank && c.curatedRank.current;
     const rec = (c.records || []).find(r => r.type === 'total' || r.name === 'overall');
@@ -60,7 +67,7 @@ const Data = (() => {
     const [hs, as] = Engine.LEAGUES[lg].soccer ? regulation(c, h, a, st.name) : [num(h.score), num(a.score)];
     return { id: String(e.id), lg, date: e.date, state: off ? 'off' : st.state, done: !!st.completed && !off, gone: /CANCEL|FORFEIT|ABANDON/.test(st.name), detail: st.shortDetail || '', per: +(c.status || e.status).period || 0, clock: +(c.status || e.status).clock || 0, tbd: c.timeValid === false,
       home: team(h, lg), away: team(a, lg), hs, as, neutral: !!c.neutralSite, note: (c.notes && c.notes[0] && c.notes[0].headline) || '', tv: (c.broadcasts && c.broadcasts[0] && c.broadcasts[0].names && c.broadcasts[0].names[0]) || '',
-      line: spread((c.odds || []).find(Boolean), lg), total: total((c.odds || []).find(Boolean), lg) };
+      line: spread((c.odds || []).find(Boolean), lg), total: total((c.odds || []).find(Boolean), lg), ml: e.date && Engine.slate(e.date) >= Engine.ML_FROM ? money((c.odds || []).find(Boolean), lg) : null };
   }
 
   async function board(lg, day) {
@@ -81,8 +88,8 @@ const Data = (() => {
     if (!r.ok) return null;
     const d = await r.json(), c = d.header && d.header.competitions && d.header.competitions[0]; if (!c) return null;
     const g = game({ id, date: c.date, competitions: [c] }, lg), o = (d.pickcenter || [])[0];
-    return g && { ...g, ln: o ? { hl: num(o.spread), ho: num((o.homeTeamOdds || {}).spreadOdds), ao: num((o.awayTeamOdds || {}).spreadOdds), t: num(o.overUnder), oo: num(o.overOdds), uo: num(o.underOdds) } : {}, close: o ? num(o.spread) : null, closeTotal: o ? num(o.overUnder) : null };
+    return g && { ...g, ln: o ? { hl: num(o.spread), ho: num((o.homeTeamOdds || {}).spreadOdds), ao: num((o.awayTeamOdds || {}).spreadOdds), t: num(o.overUnder), oo: num(o.overOdds), uo: num(o.underOdds), mh: num((o.homeTeamOdds || {}).moneyLine), ma: num((o.awayTeamOdds || {}).moneyLine), md: num((o.drawOdds || {}).moneyLine) } : {}, close: o ? num(o.spread) : null, closeTotal: o ? num(o.overUnder) : null };
   }
-  return { board, summary, game, spread, total };
+  return { board, summary, game, spread, total, money };
 })();
 if (typeof module === 'object') module.exports = Data;

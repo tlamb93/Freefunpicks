@@ -257,3 +257,9 @@ label{font-weight:650;display:block;margin:14px 0 5px}
 .lgs button.on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#ffc91f;box-shadow:0 0 0 1px rgba(0,0,0,.25);margin-right:5px;vertical-align:1px;animation:lv 1.6s infinite}
 @media (prefers-reduced-motion:reduce){.lvp::before,.lgs button.on::before{animation:none}}
 @container (max-width:345px){.sp .cd:has(.lvp) .ct u{display:none}}
+.ou.n3{grid-template-columns:repeat(3,minmax(0,1fr))}.mlh{font-size:12px;line-height:1;color:var(--soft);margin:3px 0 -1px}
+/* record by bet type, under the overall record */
+.rt{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);border-radius:12px;overflow:hidden;margin:0 0 14px}.rt div{background:var(--card);padding:12px 8px;text-align:center}.rt span,.rt i{display:block;font-style:normal;font-size:13px;color:var(--soft)}.rt b{display:block;font-size:22px;line-height:1.1;letter-spacing:-.02em;margin:4px 0 3px;white-space:nowrap}.rt i{color:var(--ink);font-weight:650}
+/* scoreboard with the money line column */
+.od.m{font-size:14px}.w3 .br{grid-template-columns:24px minmax(0,1fr) 42px 58px 62px 54px;gap:5px}.w3 .bc{grid-template-columns:minmax(0,1fr) 58px 62px 54px;gap:5px}.w3 .od{font-size:14px;letter-spacing:-.01em}.w3 .br .ss{font-size:22px;letter-spacing:-.04em}
+@media (max-width:374px){.w3 .br{grid-template-columns:20px minmax(0,1fr) 36px 48px 54px 46px;gap:4px}.w3 .bc{grid-template-columns:minmax(0,1fr) 48px 54px 46px;gap:4px}.w3 .od{font-size:13px}.w3 .br .tm{width:20px;height:20px;font-size:7px}.w3 .br .ab{font-size:15px}.w3 .br .ss{font-size:20px}}

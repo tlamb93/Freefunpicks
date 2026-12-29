@@ -40,6 +40,12 @@ function sampleSeason() {
     p.openLine = line + (small ? 0 : [-1, -0.5, 0, 0, 0.5, 1][Math.floor(R() * 6)]); p.closeLine = line + (small ? 0 : [-1, -0.5, 0, 0.5][Math.floor(R() * 4)]);
     p.res = Engine.grade(side, line, p.hs, p.as); picks.push(p);
   }
+  /* Some of the spread picks become money line picks, priced from their spread. */
+  picks.forEach((p, i) => {
+    if (i % 6 !== 4 || p.side === 'over' || p.side === 'under') return;
+    const c = p.lg === 'nhl' || p.lg === 'mlb' ? (p.line < 0 ? 0.57 : 0.43) : Math.min(0.8, Math.max(0.2, 0.5 - p.line * 0.028));
+    Object.assign(p, { mk: 'm', line: 0, odds: Engine.toAmerican(Math.min(0.9, c * 1.03)), oppOdds: Engine.toAmerican(Math.min(0.9, (1 - c) * 1.03)), openLine: null, closeLine: null }); p.res = Engine.result(p, p.hs, p.as);
+  });
   const combos = [];
   for (let i = 0; i < 12; i++) { const k = 15 + i * 17; combos.push({ id: 'c' + i, legs: [k, k + 1, k + 2].slice(0, 2 + (i % 2)).map(n => 's' + n) }); }
   return { v: 1, sample: true, picks, combos, claims: {}, owned: [], equip: {}, seen: {} };

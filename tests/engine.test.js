@@ -31,7 +31,7 @@ t('finds a team you read well, without repeating itself', () => {
   a.equal(i.filter(x => /9-0/.test(x.title)).length, 1);
 });
 t('sample season works through every screen function', () => {
-  const s = sample(), r = E.replay(s); a.ok(r.level > 5); s.picks.forEach(p => a.equal(p.res, E.grade(p.side, p.line, p.hs, p.as)));
+  const s = sample(), r = E.replay(s); a.ok(r.level > 5); s.picks.forEach(p => a.equal(p.res, E.result(p, p.hs, p.as)));
   const ins = E.insights(s.picks, 12); a.ok(ins.length >= 6); console.log(ins.map(x => x.title + ' z' + x.rec.z.toFixed(1)).join('\n')); console.log(E.reads(s.picks), r.level, r.rating, r.coins, E.record(s.picks));
   a.equal(E.achievements(s, r).length, E.ACHIEVEMENTS.length); a.equal(E.quests(s, new Date()).length, 5); E.splits(s.picks); E.teams(s.picks);
 });
@@ -61,4 +61,19 @@ t('soccer: goal lines, draws and extra time', () => {
   let g = D.game(ev('STATUS_FINAL_AET', '3', '2', [goal('1', "12'"), goal('2', "90'+4'"), goal('1', "50'"), goal('2', "88'"), goal('1', "105'")]), 'mls'); a.deepEqual([g.hs, g.as, g.done], [2, 2, true]);
   g = D.game(ev('STATUS_FINAL_PEN', '2', '2', [goal('1', "91'", { shootout: true })]), 'mls'); a.deepEqual([g.hs, g.as], [2, 2]);
   a.equal(D.spread({ spread: 0.5 }, 'epl'), null); a.equal(E.teamThe('epl', 'Arsenal'), 'Arsenal');
+});
+t('money line: ties, draws, prices and limits', () => {
+  global.Engine = E; const D = require('../js/data.js'), ln = { mh: -150, ma: 130, md: null }, M = o => P({ mk: 'm', line: 0, odds: -150, oppOdds: 130, ln, ...o });
+  a.equal(E.result(M({}), 21, 20), 'W'); a.equal(E.result(M({ side: 'away' }), 21, 20), 'L'); a.equal(E.result(M({}), 20, 20), 'P');
+  a.equal(E.result(M({ lg: 'epl' }), 1, 1), 'L'); a.equal(E.result(M({ lg: 'epl', side: 'draw' }), 1, 1), 'W'); a.equal(E.result(M({ lg: 'epl', side: 'draw' }), 2, 1), 'L'); a.equal(E.by(M({}), 24, 20), 4);
+  const three = { mh: 310, ma: -130, md: 310 }; a.equal(E.mlOpp(ln, 'home'), 130); a.ok(Math.abs(E.implied(E.mlOpp(three, 'away')) - 2 * 100 / 410) < 0.01);
+  const x = M({ hs: 21, as: 20, res: 'W' }), e = E.rivals([x]).find(r => r.id === 'evil').rec; a.deepEqual([e.w, e.l], [0, 1]); a.equal(E.flip(x, 'away').odds, 130); a.equal(E.favSide(x), 'home');
+  const d = M({ lg: 'epl', side: 'draw', odds: 310, oppOdds: -200, ln: three, hs: 1, as: 1, res: 'W' }); a.equal(E.favSide(d), 'away'); E.rivals([d]); E.insights([d], 5); E.splits([d]); a.equal(E.teams([d]).length, 0);
+  const h = [1, 2, 3, 4].map(() => M({ odds: -2000, oppOdds: 1000, res: 'W', hs: 9, as: 1 })), r = E.replay({ picks: h }); a.equal(r.best, 0); a.equal(r.perPick[h[0].id].xp, 5); a.equal(r.perPick[h[0].id].coins, 2);
+  a.equal(E.replay({ picks: [M({ odds: 9000, oppOdds: -20000, res: 'W' })] }).xp, 2500);
+  const f = E.facts({ picks: [M({ side: 'away', odds: 130, oppOdds: -150, res: 'W', hs: 0, as: 30 })] }, r); a.deepEqual([f.dogs, f.bigdog, f.blow, f.favs], [1, 0, 0, 0]);
+  const o = (h, w, dr) => ({ moneyline: { home: { close: { odds: h } }, away: { close: { odds: w } }, ...(dr ? { draw: { close: { odds: dr } } } : {}) } });
+  a.deepEqual(D.money(o('-150', '+130'), 'nfl'), { mh: -150, ma: 130, md: null }); a.equal(D.money(o('OFF', '+9500'), 'cbb'), null); a.equal(D.money(o('-150', '+130'), 'epl'), null); a.equal(D.money(o('+310', '-130', '+310'), 'epl').md, 310);
+  const g = date => D.game({ id: 1, date, competitions: [{ odds: [o('-150', '+130')], status: { type: { name: 'S', state: 'pre' } }, competitors: ['home', 'away'].map(s => ({ homeAway: s, team: { id: s, name: s } })) }] }, 'nfl').ml;
+  a.equal(g('2026-12-29T03:30Z'), null); a.equal(g('2026-12-29T23:00Z').mh, -150);
 });
