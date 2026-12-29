@@ -5,7 +5,7 @@
   const sgn = n => (n > 0 ? '+' + n : String(n)), lineText = n => (n === 0 ? 'PK' : sgn(n)), un = n => (n > 0.004 ? '+' : n < -0.004 ? '−' : '') + Math.abs(n).toFixed(1);
   const pct = r => (r.pct == null ? '–' : Math.round(r.pct * 100) + '%'), plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   const nice = n => Math.round(n).toLocaleString('en-US');
-  const blank = () => ({ v: 1, name: '', picks: [], combos: [], claims: {}, owned: [], equip: {}, seen: {}, lineups: {}, board: { compact: false, shut: [] }, cards: Cards.blank() });
+  const blank = () => ({ v: 1, name: '', picks: [], combos: [], claims: {}, owned: [], equip: {}, seen: {}, lineups: {}, board: { compact: false, flat: false, shut: [] }, cards: Cards.blank() });
 
   /* ---------- saved data ---------- */
   let store, saveOk = true;
@@ -29,7 +29,7 @@
       k.spent = Math.max(0, +c.spent || 0); k.earned = Math.max(0, +c.earned || 0); k.opened = obj(c.opened); k.rated = obj(c.rated); k.starters = Object.fromEntries(Object.entries(obj(c.starters)).filter(x => +x[1] > 0).map(x => [x[0], +x[1]])); k.played = obj(c.played); k.days = obj(c.days);
       k.log = (Array.isArray(c.log) ? c.log : []).filter(x => x && isFinite(x.fp) && isFinite(x.avg) && isFinite(x.coins) && /^\d{4}-\d\d-\d\d$/.test(x.day)).map(x => ({ ...x, fp: +x.fp, avg: +x.avg, coins: +x.coins, lg: E.LEAGUES[x.lg] ? x.lg : (Object.values(k.own).find(y => y.nm === x.nm) || {}).lg }));
     }
-    if (o.board && typeof o.board === 'object') b.board = { compact: !!o.board.compact, shut: (Array.isArray(o.board.shut) ? o.board.shut : []).map(String).slice(0, 10) };
+    if (o.board && typeof o.board === 'object') b.board = { compact: !!o.board.compact, flat: !!o.board.flat, shut: (Array.isArray(o.board.shut) ? o.board.shut : []).map(String).slice(0, 10) };
     if (o.backup && o.backup.at) b.backup = { at: o.backup.at, n: +o.backup.n || 0 };
     return b;
   }
@@ -405,6 +405,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     drop(d) { const p = D.byId[d.id]; if (p && canEdit(p)) { S.picks = S.picks.filter(x => x !== p); unCombo(d.id); close(); commit(); } },
     /* How the scoreboard is shown: saved with everything else. */
     bsize(d) { store.board.compact = !!d.v; save(); draw(); },
+    bflat() { store.board.flat = !store.board.flat; save(); draw(); const el = document.querySelector('.bo'); if (el) el.focus({ preventScroll: true }); },
     bshut(d) { const b = store.board; b.shut = b.shut.includes(d.v) ? b.shut.filter(x => x !== d.v) : b.shut.concat(d.v); save(); draw(); const el = document.getElementById('sh-' + d.v); if (el) el.focus({ preventScroll: true }); },
     pt(d) { ui.picks = d.v; ui.combo = null; ui.more = 0; draw(); }, more() { ui.more = (ui.more || 40) + 60; draw(); },
     combo() { ui.combo = []; draw(); }, nocombo() { ui.combo = null; draw(); },
