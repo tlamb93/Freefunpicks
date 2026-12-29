@@ -41,7 +41,10 @@ const Board = (() => {
     }
     /* What a pick needs or how it did, in a word or two. short is for tiles. */
     function word(p, x, short) {
-      if (p.res) return { W: 'Won', L: 'Lost', P: 'Push', V: 'Void' }[p.res];
+      if (p.res) {
+        const by = p.hs == null ? 0 : Math.abs(E.margin(p.side, p.line, p.hs, p.as)), end = { W: 'Won', L: 'Lost', P: 'Push', V: 'Void' }[p.res];
+        return !by || !/[WL]/.test(p.res) ? end : `${short ? p.res : end} by ${by}`;
+      }
       if (x.at === 1 || !x.g || x.g.hs == null) return p.conf > 1 ? E.CONF[p.conf].name : '';
       const m = E.margin(p.side, p.line, x.g.hs, x.g.as);
       if (p.side === 'over') return m > 0 ? 'Hit' : `${Math.floor(-m) + 1} to go`;
@@ -78,7 +81,7 @@ const Board = (() => {
         return !mine ? `<span class="od">${body}</span>` : canEdit(pick) ? `<button class="od my" data-a="edit" data-id="${esc(pick.id)}" aria-label="Your pick, ${esc(say(pick))}. Change it">${body}</button>` : `<span class="od my ${stands(pick, x)}">${body}</span>`;
       };
       const row = s => { const h = s === 'home'; return `<div class="br">${badge(p[s])}<span class="ab">${esc(p[s].ab)}</span>${sc[s]}${odd(sp, s, ln.hl == null ? null : h ? ln.hl : -ln.hl || 0, h ? ln.ho : ln.ao)}${odd(tot, h ? 'under' : 'over', ln.t, h ? ln.uo : ln.oo)}</div>`; };
-      const notes = x.picks.map(q => { const r = perPick()[q.id], w = word(q, x), xp = q.res && r && r.xp ? ` +${r.xp}` : ''; return w ? `<span>${esc(say(q, 1))} <b class="${stands(q, x)}">${w}${xp}</b></span>` : ''; }).join('');
+      const notes = x.picks.map(q => { const r = perPick()[q.id], w = word(q, x), xp = q.res && r && r.xp ? `, +${r.xp} earned` : ''; return w ? `<span>${esc(say(q, 1))} <b class="${stands(q, x)}">${w}</b>${xp}</span>` : ''; }).join('');
       return `<article class="bg ${kind(x)}"><div class="hd">${head(x)}</div>${row('away')}${row('home')}${notes ? `<div class="bf">${notes}</div>` : ''}</article>`;
     }
     function view() {
