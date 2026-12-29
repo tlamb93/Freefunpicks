@@ -61,7 +61,7 @@ const Board = (() => {
       for (const s of ['away', 'home']) { const a = v[s], b = v[s === 'home' ? 'away' : 'home'], k = x.id + s, pop = x.at === 0 && was[k] != null && a != null && was[k] !== a; if (a != null) was[k] = a; out[s] = `<b class="ss ${on && a < b ? 'lo' : ''} ${pop ? 'pop' : ''}">${on && a != null ? a : ''}</b>`; }
       return out;
     }
-    const kind = x => ['on', 'pre', 'fin'][x.at], head = x => `${x.at === 0 ? '<i class="lv">Live</i>' : ''}<span class="tm-s">${esc(statusOf(x))}</span><span class="tv">${esc(prefs().flat || E.LEAGUES[x.lg].soccer ? E.LEAGUES[x.lg].name : x.at === 1 && x.g ? x.g.tv : '')}</span>`;
+    const kind = x => ['on', 'pre', 'fin'][x.at], head = x => `${x.at === 0 ? '<i class="lv">Live</i>' : ''}<span class="tm-s">${esc(statusOf(x))}</span><span class="tv">${esc((prefs().flat && x.at === 0) || E.LEAGUES[x.lg].soccer ? E.LEAGUES[x.lg].name : x.at === 1 && x.g ? x.g.tv : '')}</span>`;
     /* A pick as a row at the foot of a tile, with its price until there is a score. A tap changes it until the game starts. */
     const strip = (q, x) => { const w = word(q, x, 1) || sgn(q.odds), body = `<span>${esc(say(q, 1))}</span><small>${w}</small>`; return canEdit(q) ? `<button class="pc" data-a="edit" data-id="${esc(q.id)}" aria-label="Your pick, ${esc(say(q))}. Change it">${body}</button>` : `<span class="pc ${stands(q, x)}">${body}</span>`; };
     function tile(x) {
@@ -85,14 +85,17 @@ const Board = (() => {
       all.forEach(x => x.picks.sort((a, b) => E.isTotal(a) - E.isTotal(b)));
       const small = !!prefs().compact, shut = prefs().shut || [], flat = all.flatMap(x => x.picks.map(p => [p, x])), n = (at, s) => flat.filter(([p, x]) => (at === 0 ? x.at === 0 && !p.res : !!p.res) && stands(p, x) === s).length;
       const top = [[all.filter(x => x.at === 0).length, 'Live', 'gd'], [n(0, 'up'), 'Winning', 'up'], [n(0, 'dn'), 'Losing', 'dn'], [`${n(2, 'up')}-${n(2, 'dn')}`, 'Finished']];
-      /* One run of games, still sport by sport. Each game names its league, since there are no headings. */
-      const flatOn = !!prefs().flat, cols = '<div class="bc" aria-hidden="true"><span></span><span>Spread</span><span>Total</span></div>', together = () => { const l = SPORTS.flatMap(([, lgs]) => all.filter(x => lgs.includes(x.lg)).sort(order)); return small ? `<div class="tls one">${l.map(tile).join('')}</div>` : `<div class="bs one">${cols}${l.map(game).join('')}</div>`; };
+      /* With "live games on top", those run together in sport order and name their league, since they have no headings.
+         Everything else stays under its sport. */
+      const pull = !!prefs().flat, cols = '<div class="bc" aria-hidden="true"><span></span><span>Spread</span><span>Total</span></div>';
+      const live = pull ? SPORTS.flatMap(([, lgs]) => all.filter(x => x.at === 0 && lgs.includes(x.lg)).sort(order)) : [];
+      const lead = !live.length ? '' : small ? `<div class="tls one">${live.map(tile).join('')}</div>` : `<div class="bs one">${cols}${live.map(game).join('')}</div>`;
       const size = (v, name, path) => `<button data-a="bsize" data-v="${v}" aria-pressed="${small === !!v}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></button>`;
-      return `<div class="sb"><div class="bt">${top.map(t => `<div><b class="${t[0] ? t[2] || '' : 'z'}">${t[0]}</b><span>${t[1]}</span></div>`).join('')}<div class="bv" role="group" aria-label="View">${size('', 'Full view', 'M4 6h16M4 12h16M4 18h16')}${size('1', 'Compact tiles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z')}</div></div><button class="bo" data-a="bflat" role="switch" aria-checked="${flatOn}"><span>All together, no sport headings</span><i></i></button>${flatOn ? together() : `<div class="bs">${SPORTS.map(([name, lgs]) => {
-        const l = all.filter(x => lgs.includes(x.lg)).sort(order); if (!l.length) return '';
+      return `<div class="sb"><div class="bt">${top.map(t => `<div><b class="${t[0] ? t[2] || '' : 'z'}">${t[0]}</b><span>${t[1]}</span></div>`).join('')}<div class="bv" role="group" aria-label="View">${size('', 'Full view', 'M4 6h16M4 12h16M4 18h16')}${size('1', 'Compact tiles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z')}</div></div><button class="bo" data-a="bflat" role="switch" aria-checked="${pull}"><span>Live games on top</span><i></i></button>${lead}<div class="bs">${SPORTS.map(([name, lgs]) => {
+        const l = all.filter(x => lgs.includes(x.lg) && !live.includes(x)).sort(order); if (!l.length) return '';
         const c = [0, 1, 2].map(i => l.filter(x => x.at === i).length), open = !shut.includes(name);
         return `<section><h2><button class="sh" id="sh-${name}" data-a="bshut" data-v="${name}" aria-expanded="${open}"><b>${name}</b><span>${[c[0] && `<i>${c[0]} live</i>`, c[1] && c[1] + ' upcoming', c[2] && c[2] + ' final'].filter(Boolean).join(', ')}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>${!open ? '' : small ? `<div class="tls">${l.map(tile).join('')}</div>` : `${cols}${l.map(game).join('')}`}</section>`;
-      }).join('')}</div>`}</div>`;
+      }).join('')}</div></div>`;
     }
     return { view, count: () => games(state().picks, findGame, E.gameOf, d => E.slate(d) === TODAY(), NOW()).length };
   };
