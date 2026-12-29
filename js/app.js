@@ -405,7 +405,8 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     drop(d) { const p = D.byId[d.id]; if (p && canEdit(p)) { S.picks = S.picks.filter(x => x !== p); unCombo(d.id); close(); commit(); } },
     /* How the scoreboard is shown: saved with everything else. */
     bsize(d) { store.board.compact = !!d.v; save(); draw(); },
-    bflat() { store.board.flat = !store.board.flat; save(); draw(); const el = document.querySelector('.bo'); if (el) el.focus({ preventScroll: true }); },
+    bflat() { store.board.flat = !store.board.flat; save(); draw(); const el = document.querySelector('.bo[data-a=bflat]'); if (el) el.focus({ preventScroll: true }); },
+    bfin() { board.flipFinals(); draw(); const el = document.querySelector('.bo[data-a=bfin]'); if (el) el.focus({ preventScroll: true }); },
     bshut(d) { const b = store.board; b.shut = b.shut.includes(d.v) ? b.shut.filter(x => x !== d.v) : b.shut.concat(d.v); save(); draw(); const el = document.getElementById('sh-' + d.v); if (el) el.focus({ preventScroll: true }); },
     pt(d) { ui.picks = d.v; ui.combo = null; ui.more = 0; draw(); }, more() { ui.more = (ui.more || 40) + 60; draw(); },
     combo() { ui.combo = []; draw(); }, nocombo() { ui.combo = null; draw(); },

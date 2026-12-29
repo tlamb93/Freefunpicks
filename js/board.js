@@ -30,7 +30,7 @@ const Board = (() => {
   }
 
   const ui = kit => {
-    const { E, esc, badge, time, lineText, sgn, say, canEdit, findGame, TODAY, NOW, state, prefs, perPick } = kit, was = {};
+    const { E, esc, badge, time, lineText, sgn, say, canEdit, findGame, TODAY, NOW, state, prefs, perPick } = kit, was = {}; let finals = false;
     const day = iso => { const d = new Date(iso), n = Math.round((new Date(E.slate(iso) + 'T12:00:00Z') - new Date(TODAY() + 'T12:00:00Z')) / 864e5); return n === 0 ? '' : n > 0 && n < 7 ? d.toLocaleDateString([], { weekday: 'short' }) + ' ' : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' '; };
     /* How a pick stands: up, dn or ev once there is a score. A live total stays even until it is decided,
        because every over starts out behind and every under starts out ahead. */
@@ -61,7 +61,8 @@ const Board = (() => {
       for (const s of ['away', 'home']) { const a = v[s], b = v[s === 'home' ? 'away' : 'home'], k = x.id + s, pop = x.at === 0 && was[k] != null && a != null && was[k] !== a; if (a != null) was[k] = a; out[s] = `<b class="ss ${on && a < b ? 'lo' : ''} ${pop ? 'pop' : ''}">${on && a != null ? a : ''}</b>`; }
       return out;
     }
-    const kind = x => ['on', 'pre', 'fin'][x.at], head = x => `${x.at === 0 ? '<i class="lv">Live</i>' : ''}<span class="tm-s">${esc(statusOf(x))}</span><span class="tv">${esc((prefs().flat && x.at === 0) || E.LEAGUES[x.lg].soccer ? E.LEAGUES[x.lg].name : x.at === 1 && x.g ? x.g.tv : '')}</span>`;
+    const ended = x => x.at === 2 && !x.picks.every(q => q.res === 'V');
+    const kind = x => ['on', 'pre', 'fin'][x.at], head = x => `${x.at === 0 ? '<i class="lv">Live</i>' : ended(x) ? '<i class="fl-b">Final</i>' : ''}<span class="tm-s">${esc(ended(x) ? statusOf(x).replace(/^(final|ft)\W*/i, '') : statusOf(x))}</span><span class="tv">${esc((prefs().flat && x.at === 0) || E.LEAGUES[x.lg].soccer ? E.LEAGUES[x.lg].name : x.at === 1 && x.g ? x.g.tv : '')}</span>`;
     /* A pick as a row at the foot of a tile, with its price until there is a score. A tap changes it until the game starts. */
     const strip = (q, x) => { const w = word(q, x, 1) || sgn(q.odds), body = `<span>${esc(say(q, 1))}</span><small>${w}</small>`; return canEdit(q) ? `<button class="pc" data-a="edit" data-id="${esc(q.id)}" aria-label="Your pick, ${esc(say(q))}. Change it">${body}</button>` : `<span class="pc ${stands(q, x)}">${body}</span>`; };
     function tile(x) {
@@ -87,17 +88,19 @@ const Board = (() => {
       const top = [[all.filter(x => x.at === 0).length, 'Live', 'gd'], [n(0, 'up'), 'Winning', 'up'], [n(0, 'dn'), 'Losing', 'dn'], [`${n(2, 'up')}-${n(2, 'dn')}`, 'Finished']];
       /* With "live games on top", those run together in sport order and name their league, since they have no headings.
          Everything else stays under its sport. */
-      const pull = !!prefs().flat, cols = '<div class="bc" aria-hidden="true"><span></span><span>Spread</span><span>Total</span></div>';
+      const pull = !!prefs().flat && !finals, cols = '<div class="bc" aria-hidden="true"><span></span><span>Spread</span><span>Total</span></div>';
       const live = pull ? SPORTS.flatMap(([, lgs]) => all.filter(x => x.at === 0 && lgs.includes(x.lg)).sort(order)) : [];
       const lead = !live.length ? '' : small ? `<div class="tls one">${live.map(tile).join('')}</div>` : `<div class="bs one">${cols}${live.map(game).join('')}</div>`;
+      const flip = (a, on, name, off) => `<button class="bo" data-a="${a}" role="switch" aria-checked="${on}" ${off ? 'disabled' : ''}><span>${name}</span><i></i></button>`;
       const size = (v, name, path) => `<button data-a="bsize" data-v="${v}" aria-pressed="${small === !!v}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></button>`;
-      return `<div class="sb"><div class="bt">${top.map(t => `<div><b class="${t[0] ? t[2] || '' : 'z'}">${t[0]}</b><span>${t[1]}</span></div>`).join('')}<div class="bv" role="group" aria-label="View">${size('', 'Full view', 'M4 6h16M4 12h16M4 18h16')}${size('1', 'Compact tiles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z')}</div></div><button class="bo" data-a="bflat" role="switch" aria-checked="${pull}"><span>Live games on top</span><i></i></button>${lead}<div class="bs">${SPORTS.map(([name, lgs]) => {
-        const l = all.filter(x => lgs.includes(x.lg) && !live.includes(x)).sort(order); if (!l.length) return '';
+      return `<div class="sb"><div class="bt">${top.map(t => `<div><b class="${t[0] ? t[2] || '' : 'z'}">${t[0]}</b><span>${t[1]}</span></div>`).join('')}<div class="bv" role="group" aria-label="View">${size('', 'Full view', 'M4 6h16M4 12h16M4 18h16')}${size('1', 'Compact tiles', 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z')}</div></div><div class="bos">${flip('bflat', pull, 'Live on top', finals)}${flip('bfin', finals, 'Finals only')}</div>${lead}${finals && !all.some(x => x.at === 2) ? '<p class="nf-m"><b>No finals yet today</b>Games show up here as they finish. Older results are under Settled.</p>' : ''}<div class="bs">${SPORTS.map(([name, lgs]) => {
+        const l = all.filter(x => lgs.includes(x.lg) && !live.includes(x) && (!finals || x.at === 2)).sort(order); if (!l.length) return '';
         const c = [0, 1, 2].map(i => l.filter(x => x.at === i).length), open = !shut.includes(name);
         return `<section><h2><button class="sh" id="sh-${name}" data-a="bshut" data-v="${name}" aria-expanded="${open}"><b>${name}</b><span>${[c[0] && `<i>${c[0]} live</i>`, c[1] && c[1] + ' upcoming', c[2] && c[2] + ' final'].filter(Boolean).join(', ')}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></h2>${!open ? '' : small ? `<div class="tls">${l.map(tile).join('')}</div>` : `${cols}${l.map(game).join('')}`}</section>`;
       }).join('')}</div></div>`;
     }
-    return { view, count: () => games(state().picks, findGame, E.gameOf, d => E.slate(d) === TODAY(), NOW()).length };
+    /* Finals only is a quick look, so it isn't saved: the full board is back the next time the app opens. */
+    return { view, flipFinals: () => { finals = !finals; }, count: () => games(state().picks, findGame, E.gameOf, d => E.slate(d) === TODAY(), NOW()).length };
   };
   return { left, order, games, ui };
 })();
