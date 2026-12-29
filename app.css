@@ -249,3 +249,11 @@ label{font-weight:650;display:block;margin:14px 0 5px}
 .nf-m{padding:26px 20px 30px;text-align:center;font-size:14px;color:var(--dim);border-top:1px solid #22282c}.nf-m b{display:block;color:#fff;font-size:16px;margin-bottom:4px}
 @media (max-width:374px){.bo{padding:4px 9px;gap:6px;font-size:13.5px}}
 @media (min-width:760px){.bos{grid-template-columns:200px 200px}.bo+.bo{border-right:1px solid #22282c}}
+/* live on cards: gold means live everywhere */
+.lvp{display:inline-flex;align-items:center;gap:4px;background:#ffc91f;color:#1b1600;font:800 12px/1 Archivo,sans-serif;border-radius:6px;padding:4px 6px;white-space:nowrap;font-variant-numeric:tabular-nums}.lvp::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;animation:lv 1.6s infinite}
+.cd .lvp{position:absolute;left:5px;bottom:54px;z-index:2;box-shadow:0 1px 3px rgba(0,0,0,.35)}.sp .cd .lvp{left:auto;right:2px;top:20px;bottom:auto;font-size:11px;padding:2px 3px;border-radius:5px}.sp .lvp::before{display:none}.cbig .cd .lvp{bottom:62px}
+.lvc{display:flex;gap:10px;align-items:flex-start;margin-top:10px;padding:10px 12px;border:1.5px solid #ffc91f;border-radius:10px;font-size:14px}.lvc .lvp{flex:none}.lvc small{display:block;font-size:13px;color:var(--soft);margin-top:2px}
+.lvn{text-align:right;flex:none}.lvn b{display:block;font-size:17px}.lvn small{display:block;font-size:12px;color:var(--soft);white-space:nowrap}
+.lgs button.on::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#ffc91f;box-shadow:0 0 0 1px rgba(0,0,0,.25);margin-right:5px;vertical-align:1px;animation:lv 1.6s infinite}
+@media (prefers-reduced-motion:reduce){.lvp::before,.lgs button.on::before{animation:none}}
+@container (max-width:345px){.sp .cd:has(.lvp) .ct u{display:none}}

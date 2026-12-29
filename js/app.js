@@ -382,7 +382,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
 
   /* ---------- actions ---------- */
   const act = {
-    tab(d) { ui.tab = d.v; ui.combo = null; draw(); scrollTo(0, 0); if (d.v === 'play') refresh(); if (d.v === 'lineup') { lineupUI.load(); lineupUI.settle(); } },
+    tab(d) { ui.tab = d.v; ui.combo = null; draw(); scrollTo(0, 0); if (d.v === 'play') refresh(); if (d.v === 'lineup') { lineupUI.load(); lineupUI.settle(); } if (d.v === 'cards') cardsUI.load(); },
     day(d) { ui.day = d.d; draw(); refresh(); },
     lg(d) { ui.lg = d.l; draw(); },
     retry() { refresh(true); },
@@ -479,6 +479,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     if (TODAY() !== lastToday) { if (ui.day === lastToday) ui.day = TODAY(); lastToday = TODAY(); }
     if (ui.tab === 'play') refresh();
     if (ui.tab === 'lineup') lineupUI.load();
+    if (ui.tab === 'cards') cardsUI.load();
     lineupUI.settle();
     settle().then(cardsUI.settle);
     settle().then(() => { if (ui.tab === 'picks' && S.picks.some(p => !p.res)) draw(); });

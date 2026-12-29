@@ -13,6 +13,58 @@ const CardsUI = kit => {
   const inSport = c => C.poolOf(c.lg) === sport(), mine = () => Object.values(K().own).filter(inSport);
   const best = (a, b) => C.ovr(b, NOW()) - C.ovr(a, NOW()) || a.nm.localeCompare(b.nm);
 
+  /* ---------- live games ---------- */
+  /* Today's board, and until 6 AM Eastern last night's, since late games run past midnight. */
+  const liveDays = () => [...new Set([TODAY(), E.slate(new Date(NOW() - 6 * 36e5).toISOString())])], live = {};
+  const gameNow = c => { for (const d of liveDays()) { const g = (cell(d, c.lg).games || []).find(g => g.state === 'in' && (g.home.id === c.tid || g.away.id === c.tid)); if (g) return g; } return null; };
+  /* What a card is doing right now, or null: its game, and its box score once there is one. */
+  function now(c) {
+    const g = gameNow(c); if (!g) return null;
+    const x = !c.team && live[g.id] && live[g.id][c.id], r = x && Players.isDef(c) ? x.def : x;
+    return { g, r: r || null, seen: !!live[g.id] };
+  }
+  const nowOf = c => (S().sample || window.SNAPSHOT ? null : now(c));
+  const pill = c => { const n = nowOf(c); return n ? `<span class="lvp">${n.r ? n.r.fp.toFixed(1) : 'Live'}</span>` : ''; };
+  const scoreOf = g => `${esc(g.away.ab)} ${g.as}, ${esc(g.home.ab)} ${g.hs}, ${esc(g.detail.replace(' - ', ' '))}`;
+  /* Coins a card would earn if its game ended now. */
+  function pace(c, n) {
+    if (!n.r || new Date(c.at) >= new Date(n.g.date)) return 0;
+    const sp = C.poolOf(c.lg), at = seatsOf(sp), on = at.includes(c);
+    return C.payout(c, n.r.fp, { hot: C.isHot(c, new Date(n.g.date)), squad: on, boost: on ? C.chemistry(sp, at).boost : 0 }).coins;
+  }
+  function liveRows() {
+    const on = squadOf(sport()), l = S().sample ? [] : mine().map(c => [c, now(c)]).filter(x => x[1]).sort((a, b) => on.includes(C.key(b[0])) - on.includes(C.key(a[0])) || (b[1].r ? b[1].r.fp : -99) - (a[1].r ? a[1].r.fp : -99) || best(a[0], b[0]));
+    if (!l.length) return '';
+    return `<h2>Playing now</h2><div class="rows two">${l.slice(0, ui.clv ? 200 : 8).map(([c, n]) => { const p = pace(c, n); return `<button class="pl" data-a="copen" data-k="${esc(C.key(c))}" style="width:100%;text-align:left"><span class="n"><b>${esc(c.nm)}</b>${p ? ' <i class="qn">Big game</i>' : ''}<small>${c.team ? 'Team card' : n.r ? esc(n.r.line) : n.seen ? 'No stats yet' : 'Loading stats'}</small><small>${scoreOf(n.g)}${p ? `. Pays ${p} coins if it holds` : ''}</small></span>${n.r ? `<span class="lvn"><b>${n.r.fp.toFixed(1)}</b><small>usually ${c.avg.toFixed(1)}</small></span>` : ''}</button>`; }).join('')}</div>${l.length > 8 && !ui.clv ? '<div class="btns"><button class="btn alt" data-a="clvm">Show all</button></div>' : ''}`;
+  }
+  function liveLine(c) {
+    const n = nowOf(c); if (!n) return ''; const p = pace(c, n);
+    return `<div class="lvc"><span class="lvp">Live</span><span class="n"><b>${scoreOf(n.g)}</b>${c.team ? '' : `<small>${n.r ? `${esc(n.r.line)}. ${n.r.fp.toFixed(1)} so far, usually ${c.avg.toFixed(1)}` : n.seen ? 'No stats yet' : 'Loading stats'}</small>`}${p ? `<small>Big game: pays ${p} coins if it holds</small>` : ''}</span></div>`;
+  }
+  /* Updates what's on screen in place, so photos don't flicker and open menus stay open. */
+  const put = (el, h) => { if (el && el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; } };
+  function paint() {
+    document.querySelectorAll('.cd[data-lk]').forEach(el => {
+      const c = K().own[el.dataset.lk]; if (!c) return; const h = pill(c), was = el.querySelector('.lvp'); if ((was ? was.outerHTML : '') === h) return;
+      if (was) was.remove(); if (h) el.querySelector('.cp').insertAdjacentHTML('afterend', h);
+    });
+    put(document.querySelector('#clive'), liveRows());
+    document.querySelectorAll('.lvd').forEach(el => put(el, K().own[el.dataset.k] ? liveLine(K().own[el.dataset.k]) : ''));
+    document.querySelectorAll('[data-a=csport]').forEach(b => b.classList.toggle('on', liveIn(b.dataset.v)));
+  }
+  const liveIn = sp => !S().sample && Object.values(K().own).some(c => C.poolOf(c.lg) === sp && gameNow(c));
+  /* Scores every 15 seconds while Cards is open, and box scores for up to 12 games with your players, squad first. */
+  let loading = false;
+  async function load() {
+    if (loading || S().sample || window.SNAPSHOT) return; loading = true;
+    try {
+      await Promise.all([...new Set(Object.values(K().own).map(c => c.lg))].flatMap(l => liveDays().map(d => fetchCell(d, l)))); paint();
+      const on = squadOf(sport()), want = new Map();
+      mine().filter(c => !c.team).sort((a, b) => on.includes(C.key(b)) - on.includes(C.key(a))).forEach(c => { const g = gameNow(c); if (g) want.set(g.id, c.lg); });
+      await Promise.all([...want].slice(0, 12).map(([id, lg]) => Players.boxScore(lg, id).then(b => { live[id] = b.p; }, () => {}))); paint();
+    } finally { loading = false; }
+  }
+
   /* How far a card moved in the latest daily update. */
   const mv = c => (c.mv ? `<u class="${c.mv.d > 0 ? 'up' : 'dn'}">${c.mv.d > 0 ? '▲' : '▼'}${Math.abs(c.mv.d)}</u>` : '');
   /* What a card can link on: team, division or league, college, country. o.on lists the kinds that are linking now. */
@@ -25,7 +77,7 @@ const CardsUI = kit => {
   function card(c, o = {}) {
     const hot = C.isHot(c, NOW()), k = C.key(c), tag = o.act ? 'button' : 'div';
     const face = c.img && !window.SNAPSHOT ? `<img class="pf" src="${esc(Players.face(c))}" alt="" loading="lazy" onerror="this.parentNode.classList.add('nf');this.remove()">` : '';
-    return `<${tag} class="cd ${c.tier} ${c.team ? 'team' : ''} ${hot ? 'hot' : ''} ${o.cls || ''}" style="--c:#${/^[0-9a-f]{6}$/i.test(c.c) ? c.c : '555555'}" ${o.act ? `data-a="${o.act}" data-k="${esc(k)}" ${o.attr || ''} aria-label="${esc(c.nm)}, ${C.NAMES[c.tier]}, rated ${C.ovr(c, NOW())}, ${esc([c.ab, C.group(c) && (E.LEAGUES[C.group(c)] ? lgName(C.group(c)) : C.group(c)), C.college(c), Flags.name(C.country(c))].filter(Boolean).join(', '))}${hot ? ', hot' : ''}${c.mv ? `, ${c.mv.d > 0 ? 'up' : 'down'} ${Math.abs(c.mv.d)}` : ''}"` : ''}><span class="ct"><b>${C.ovr(c, NOW())}</b><i>${esc(c.pos)}</i>${mv(c)}</span><span class="cp ${face ? '' : 'nf'}">${badge(c)}${face}</span><span class="cn">${esc(c.team ? c.nm : c.sh.replace(/^\S+\.\s*/, ''))}</span>${c.team ? `<span class="cl">${c.w}-${c.l} reading them</span>` : links(c, o.on)}${c.n > 1 ? `<em>×${c.n}</em>` : ''}${hot ? '<em class="h">Hot</em>' : ''}</${tag}>`;
+    return `<${tag} data-lk="${esc(k)}" class="cd ${c.tier} ${c.team ? 'team' : ''} ${hot ? 'hot' : ''} ${o.cls || ''}" style="--c:#${/^[0-9a-f]{6}$/i.test(c.c) ? c.c : '555555'}" ${o.act ? `data-a="${o.act}" data-k="${esc(k)}" ${o.attr || ''} aria-label="${esc(c.nm)}, ${C.NAMES[c.tier]}, rated ${C.ovr(c, NOW())}, ${esc([c.ab, C.group(c) && (E.LEAGUES[C.group(c)] ? lgName(C.group(c)) : C.group(c)), C.college(c), Flags.name(C.country(c))].filter(Boolean).join(', '))}${hot ? ', hot' : ''}${nowOf(c) ? ', playing now' : ''}${c.mv ? `, ${c.mv.d > 0 ? 'up' : 'down'} ${Math.abs(c.mv.d)}` : ''}"` : ''}><span class="ct"><b>${C.ovr(c, NOW())}</b><i>${esc(c.pos)}</i>${mv(c)}</span><span class="cp ${face ? '' : 'nf'}">${badge(c)}${face}</span>${pill(c)}<span class="cn">${esc(c.team ? c.nm : c.sh.replace(/^\S+\.\s*/, ''))}</span>${c.team ? `<span class="cl">${c.w}-${c.l} reading them</span>` : links(c, o.on)}${c.n > 1 ? `<em>×${c.n}</em>` : ''}${hot ? '<em class="h">Hot</em>' : ''}</${tag}>`;
   }
 
   /* ---------- squad ---------- */
@@ -46,6 +98,7 @@ const CardsUI = kit => {
     if (!all) return `<div class="empty"><b>No ${spName(sport())} cards yet</b>${st ? `You have ${plural(st, 'free Silver pack')} that will fill every spot on this team.` : n ? `You have ${plural(n, 'pack')} to open in any sport.` : 'Open a pack to start.'} Cards earn coins when their player has a big game.<div class="btns" style="justify-content:center">${st ? '<button class="btn" data-a="cstart">Open a starter pack</button>' : '<button class="btn" data-a="cv" data-v="packs">Go to packs</button>'}</div></div>`;
     let h = `<div class="kp">${[[sq.length ? Math.round(sq.reduce((s, c) => s + C.ovr(c, NOW()), 0) / sq.length) : '–', 'Squad rating'], ['+' + ch.boost + '%', 'Chemistry'], [nice(mine().reduce((s, c) => s + (c.coins || 0), 0)), 'Coins earned']].map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>${st ? `<div class="banner" style="margin:var(--gap) 0 0"><span>${plural(st, 'free starter pack')} left</span><button data-a="cstart" ${ui.opening ? 'disabled' : ''}>${ui.opening ? 'Opening' : 'Open'}</button></div>` : ''}${field(sport())}
 <div class="auto"><h3>Auto lineup</h3><div role="group" aria-label="Auto lineup">${AUTO.map(a => `<button data-a="clineup" data-v="${a[0]}"><b>${a[1]}</b><small>${a[2]}</small></button>`).join('')}</div>${ui.undo && ui.undo.sp === sport() ? '<button class="lk" data-a="cundo">Put my last lineup back</button>' : ''}</div><p class="soft small" style="margin-top:8px">Tap a spot to add, swap or move a card. Squad cards earn double, plus chemistry. A badge with a colored bar is linking now. <button class="lk" data-a="crules">How cards earn</button></p>`;
+    h += `<div id="clive">${liveRows()}</div>`;
     const mvs = mine().filter(c => c.mv).sort((a, b) => Math.abs(b.mv.d) - Math.abs(a.mv.d) || best(a, b));
     if (mvs.length) h += `<h2>Rating changes</h2><p class="soft small" style="margin:-6px 0 8px">${mvs.filter(c => c.mv.d > 0).length} up and ${mvs.filter(c => c.mv.d < 0).length} down in the last update.</p><div class="rows two">${mvs.slice(0, ui.cmv ? 200 : 8).map(c => `<button class="pl" data-a="copen" data-k="${esc(C.key(c))}" style="width:100%;text-align:left"><span class="n"><b>${esc(c.nm)}</b><small>${esc(c.pos)}, ${esc(c.ab)}${c.mv.tier ? `. ${C.NAMES[c.mv.tier]} to ${C.NAMES[c.tier]}` : ''}</small></span><span class="soft">${c.ovr - c.mv.d} to ${c.ovr}</span><b class="${c.mv.d > 0 ? 'w' : 'l'}" style="width:42px;text-align:right">${c.mv.d > 0 ? '▲' : '▼'} ${Math.abs(c.mv.d)}</b></button>`).join('')}</div>${mvs.length > 8 && !ui.cmv ? '<div class="btns"><button class="btn alt" data-a="cmv">Show all</button></div>' : ''}`;
     const past = K().log.filter(x => x.lg && C.poolOf(x.lg) === sport()), log = past.slice(0, ui.cmore || 12);
@@ -78,7 +131,7 @@ const CardsUI = kit => {
     if (window.SNAPSHOT) return h + '<div class="empty">Cards need the live site.</div>';
     const w = C.waiting(S()), n = w.bronze + w.silver + w.gold + C.startersLeft(K(), sport());
     const count = {}; Object.values(K().own).forEach(c => { count[C.poolOf(c.lg)] = (count[C.poolOf(c.lg)] || 0) + c.n; });
-    h += `<div class="x-row lgs" role="group" aria-label="Sport" style="margin-bottom:12px">${Object.keys(C.POOLS).map(x => `<button data-a="csport" data-v="${x}" aria-pressed="${x === sport()}">${spName(x)}${count[x] ? `<span>${count[x]}</span>` : ''}</button>`).join('')}</div>`;
+    h += `<div class="x-row lgs" role="group" aria-label="Sport" style="margin-bottom:12px">${Object.keys(C.POOLS).map(x => `<button data-a="csport" data-v="${x}" class="${liveIn(x) ? 'on' : ''}" aria-pressed="${x === sport()}">${spName(x)}${count[x] ? `<span>${count[x]}</span>` : ''}</button>`).join('')}</div>`;
     return h + seg('cv', ui.cv, [['squad', 'Squad'], ['packs', 'Packs' + (n ? ' ' + n : '')], ['all', 'Collection']]) + { squad: viewSquad, packs: viewPacks, all: viewAll }[ui.cv]();
   }
 
@@ -146,16 +199,17 @@ const CardsUI = kit => {
     t[i] = c; return t;
   }
   const act = {
+    clvm() { ui.clv = 1; paint(); },
     cmv() { ui.cmv = 1; draw(); },
     cstart() { starter(); },
-    csport(d) { K().sport = d.v; ui.clg = ''; ui.cmore = ui.cmv = 0; save(); draw(); },
+    csport(d) { K().sport = d.v; ui.clg = ''; ui.cmore = ui.cmv = ui.clv = 0; save(); draw(); load(); },
     cv(d) { ui.cv = d.v; ui.cmore = 0; draw(); scrollTo(0, 0); },
     cmore() { ui.cmore = (ui.cmore || (ui.cv === 'all' ? 60 : 12)) + 60; draw(); },
     cfree(d) { open(d.t, true); }, cbuy(d) { open(d.t, false); },
     cshow() { document.querySelectorAll('.fl:not(.up)').forEach((b, i) => setTimeout(() => flip(b), i * 220)); },
     copen(d) {
       const c = K().own[d.k]; if (!c) return; const on = squadOf(C.poolOf(c.lg)).includes(d.k), hot = C.isHot(c, NOW());
-      modal(`<h2>${esc(c.nm)}</h2><div class="cbig">${card({ ...c, n: 1 })}<div class="rows">${[['Tier', c.team ? 'Team card' : C.NAMES[c.tier]], c.cf ? ['Conference', c.cf] : ['League', lgName(c.lg)], c.team ? ['Your record', `${c.w}-${c.l}`] : ['Usual score', c.avg.toFixed(1)], C.group(c) && C.groupWord(sport()) === 'division' ? ['Division', C.group(c)] : null, c.col && C.college(c) ? ['College', c.col] : null, c.nat ? ['Country', Flags.name(c.nat)] : null, c.team ? null : ['Last change', c.mv ? (c.mv.d > 0 ? '▲ ' : '▼ ') + Math.abs(c.mv.d) : 'None'], c.team ? null : ['When you got it', c.first || c.ovr], c.team ? null : ['Copies', c.n], c.team ? null : ['Coins earned', nice(c.coins || 0)], ['Since', dateShort(c.at)]].filter(Boolean).map(x => `<div><span class="soft">${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>${hot ? `<p class="small" style="margin-top:10px">Hot until ${dateShort(c.hot)}: rated ${C.HOT_UP} higher and earning 50% more.</p>` : ''}${c.team ? `<p class="small" style="margin-top:10px">You read this team well. On the sideline it links as a teammate to all of its players.</p>` : ''}<div class="btns"><button class="btn" data-a="csq" data-k="${esc(d.k)}">${on ? 'Take out of squad' : 'Put in squad'}</button>${on ? `<button class="btn alt" data-a="cswapin" data-i="${seatsOf(sport()).findIndex(x => x && C.key(x) === d.k)}">Swap or move</button>` : ''}</div>`);
+      modal(`<h2>${esc(c.nm)}</h2><div class="lvd" data-k="${esc(d.k)}">${liveLine(c)}</div><div class="cbig">${card({ ...c, n: 1 })}<div class="rows">${[['Tier', c.team ? 'Team card' : C.NAMES[c.tier]], c.cf ? ['Conference', c.cf] : ['League', lgName(c.lg)], c.team ? ['Your record', `${c.w}-${c.l}`] : ['Usual score', c.avg.toFixed(1)], C.group(c) && C.groupWord(sport()) === 'division' ? ['Division', C.group(c)] : null, c.col && C.college(c) ? ['College', c.col] : null, c.nat ? ['Country', Flags.name(c.nat)] : null, c.team ? null : ['Last change', c.mv ? (c.mv.d > 0 ? '▲ ' : '▼ ') + Math.abs(c.mv.d) : 'None'], c.team ? null : ['When you got it', c.first || c.ovr], c.team ? null : ['Copies', c.n], c.team ? null : ['Coins earned', nice(c.coins || 0)], ['Since', dateShort(c.at)]].filter(Boolean).map(x => `<div><span class="soft">${x[0]}</span><b>${esc(x[1])}</b></div>`).join('')}</div></div>${hot ? `<p class="small" style="margin-top:10px">Hot until ${dateShort(c.hot)}: rated ${C.HOT_UP} higher and earning 50% more.</p>` : ''}${c.team ? `<p class="small" style="margin-top:10px">You read this team well. On the sideline it links as a teammate to all of its players.</p>` : ''}<div class="btns"><button class="btn" data-a="csq" data-k="${esc(d.k)}">${on ? 'Take out of squad' : 'Put in squad'}</button>${on ? `<button class="btn alt" data-a="cswapin" data-i="${seatsOf(sport()).findIndex(x => x && C.key(x) === d.k)}">Swap or move</button>` : ''}</div>`);
     },
     csq(d) {
       const c = K().own[d.k], sp = C.poolOf(c.lg), at = seatsOf(sp), i = at.indexOf(c);
@@ -274,5 +328,5 @@ const CardsUI = kit => {
     if (moved) commit(); if (got) toast(`New team card: ${got.nm}`);
   }
   const ready = () => { if (S().sample || window.SNAPSHOT) return 0; const w = C.waiting(S()); return w.bronze + w.silver + w.gold + Object.keys(C.POOLS).reduce((s, x) => s + C.startersLeft(K(), x), 0); };
-  return { view, act, settle: () => settle().then(rerate), ready };
+  return { view, act, load, settle: () => settle().then(rerate), ready };
 };
