@@ -111,6 +111,6 @@ const Board = (() => {
     /* Finals only is a quick look, so it isn't saved: the full board is back the next time the app opens. */
     return { view, flipFinals: () => { finals = !finals; }, count: () => games(state().picks, findGame, E.gameOf, d => E.slate(d) === TODAY(), NOW()).length };
   };
-  return { left, order, games, ui };
+  return { SPORTS, left, order, games, ui };
 })();
 if (typeof module === 'object') module.exports = Board;

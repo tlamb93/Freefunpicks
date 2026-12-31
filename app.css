@@ -263,3 +263,6 @@ label{font-weight:650;display:block;margin:14px 0 5px}
 /* scoreboard with the money line column */
 .od.m{font-size:14px}.w3 .br{grid-template-columns:24px minmax(0,1fr) 42px 58px 62px 54px;gap:5px}.w3 .bc{grid-template-columns:minmax(0,1fr) 58px 62px 54px;gap:5px}.w3 .od{font-size:14px;letter-spacing:-.01em}.w3 .br .ss{font-size:22px;letter-spacing:-.04em}
 @media (max-width:374px){.w3 .br{grid-template-columns:20px minmax(0,1fr) 36px 48px 54px 46px;gap:4px}.w3 .bc{grid-template-columns:minmax(0,1fr) 48px 54px 46px;gap:4px}.w3 .od{font-size:13px}.w3 .br .tm{width:20px;height:20px;font-size:7px}.w3 .br .ab{font-size:15px}.w3 .br .ss{font-size:20px}}
+/* Scores tab */
+.bt.s2{grid-template-columns:repeat(3,1fr);padding:10px}.tl.sc{padding-bottom:7px}.tl.sc p{height:30px}.tl.sc .ab i{font-style:normal;font-size:12px;font-weight:600;color:var(--dim);margin-right:4px}
+@media (max-width:374px){#tabs{padding-left:2px;padding-right:2px}#tabs button{font-size:12px;letter-spacing:-.01em}}

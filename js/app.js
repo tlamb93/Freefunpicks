@@ -309,7 +309,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
 
   /* ---------- Lineup ---------- */
   const kit = { E, ui, state: () => S, derived: () => D, esc, badge, time, dateShort, nice, plural, seg, sampleBar: () => sampleBar(), modal: h => modal(h), close: () => close(), toast: t => toast(t), commit: () => commit(), save, draw: () => draw(), drawSoon, cell, fetchCell, TODAY, NOW, dayAdd, burst: () => Art.burst(worn('effects'), fxColors()) };
-  const lineupUI = LineupUI(kit), cardsUI = CardsUI(kit);
+  const lineupUI = LineupUI(kit), cardsUI = CardsUI(kit), scoresUI = ScoresUI(kit);
 
   /* ---------- Rewards ---------- */
   const sampleBar = () => `<div class="banner"><span>Sample season, made-up results</span><button data-a="unsample">Exit</button></div>`;
@@ -351,8 +351,8 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
   }
 
   /* ---------- frame ---------- */
-  const ICON = { cards: 'M8 4h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 7v10M10 9h5', play: 'M12 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 17v5M12 6.5a3.5 3.5 0 1 1-3.5 3.5', picks: 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4zM14 5v14', stats: 'M5 20v-7M12 20V4M19 20v-11', lineup: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.500 19c.500-3 2.500-5 5.500-5s5 2 5.500 5M16 8h6M16 12h6M17 16h5', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-5 4-7 8-7s7 2 8 7' };
-  const TABS = [['play', 'Play'], ['picks', 'Picks'], ['lineup', 'Lineup'], ['cards', 'Cards'], ['stats', 'Stats'], ['me', 'Me']];
+  const ICON = { scores: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM12 5v14M7.500 9.500v5M16.500 9.500v5', cards: 'M8 4h9a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 7v10M10 9h5', play: 'M12 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 17v5M12 6.5a3.5 3.5 0 1 1-3.5 3.5', picks: 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4zM14 5v14', stats: 'M5 20v-7M12 20V4M19 20v-11', lineup: 'M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.500 19c.500-3 2.500-5 5.500-5s5 2 5.500 5M16 8h6M16 12h6M17 16h5', me: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-5 4-7 8-7s7 2 8 7' };
+  const TABS = [['play', 'Play'], ['scores', 'Scores'], ['picks', 'Picks'], ['lineup', 'Lineup'], ['cards', 'Cards'], ['stats', 'Stats'], ['me', 'Me']];
   function theme() {
     const { v, dark } = Art.look(Art.find('themes', worn('themes'))), st = document.documentElement.style;
     ['bg', 'card', 'ink', 'soft', 'rule', 'main', 'on', 'acc'].forEach((k, i) => st.setProperty('--' + k, v[i]));
@@ -370,7 +370,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     $('#tabs').innerHTML = TABS.map(t => `<button data-a="tab" data-v="${t[0]}" ${ui.tab === t[0] ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[t[0]].replace(/\.500/g, '.5')}"/></svg>${t[1]}${t[0] === 'picks' && open ? `<em>${open}</em>` : t[0] === 'cards' && packs ? `<em>${packs}</em>` : t[0] === 'me' && ready ? `<em>${ready}</em>` : ''}</button>`).join('');
     /* keep open sections, sideways scroll and the search box where they were */
     const view = $('#view'), openD = [...view.querySelectorAll('details[open]')].map(d => d.dataset.k), sc = [...view.querySelectorAll('.x-row,.seg,.next')].map(x => x.scrollLeft), same = view.dataset.tab === ui.tab, act = document.activeElement, foc = act && ['q', 'nm', 'lq'].includes(act.id) ? [act.id, act.value, act.selectionStart] : null;
-    view.innerHTML = { play: viewPlay, picks: viewPicks, lineup: lineupUI.view, cards: cardsUI.view, stats: viewStats, me: viewMe }[ui.tab]();
+    view.innerHTML = { play: viewPlay, scores: scoresUI.view, picks: viewPicks, lineup: lineupUI.view, cards: cardsUI.view, stats: viewStats, me: viewMe }[ui.tab]();
     if (same) { view.querySelectorAll('details').forEach(d => { d.open = openD.includes(d.dataset.k); }); view.querySelectorAll('.x-row,.seg,.next').forEach((x, i) => { x.scrollLeft = sc[i] || 0; }); }
     if (foc) { const el = $('#' + foc[0]); if (el) { el.value = foc[1]; el.focus(); try { el.setSelectionRange(foc[2], foc[2]); } catch (e) {} } }
     view.dataset.tab = ui.tab;
@@ -387,7 +387,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
 
   /* ---------- actions ---------- */
   const act = {
-    tab(d) { ui.tab = d.v; ui.combo = null; draw(); scrollTo(0, 0); if (d.v === 'play') refresh(); if (d.v === 'lineup') { lineupUI.load(); lineupUI.settle(); } if (d.v === 'cards') cardsUI.load(); },
+    tab(d) { ui.tab = d.v; ui.combo = null; draw(); scrollTo(0, 0); if (d.v === 'play') refresh(); if (d.v === 'lineup') { lineupUI.load(); lineupUI.settle(); } if (d.v === 'cards') cardsUI.load(); if (d.v === 'scores') scoresUI.load(); },
     day(d) { ui.day = d.d; draw(); refresh(); },
     lg(d) { ui.lg = d.l; draw(); },
     retry() { refresh(true); },
@@ -468,7 +468,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     undorestore() { let c = null; try { c = clean(JSON.parse(localStorage.getItem(KEY + '.before'))); localStorage.removeItem(KEY + '.before'); } catch (e) {} if (c) { put(c); toast('Back to how it was'); } },
     close,
   };
-  Object.assign(act, lineupUI.act, cardsUI.act);
+  Object.assign(act, lineupUI.act, cardsUI.act, scoresUI.act);
   document.addEventListener('click', e => { if (e.target.id === 'modal') return close(); const b = e.target.closest('[data-a]'); if (b && !b.disabled && act[b.dataset.a]) act[b.dataset.a](b.dataset); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal').innerHTML) close(); });
   document.addEventListener('input', e => { if (e.target.id === 'q') { ui.q = e.target.value; draw(); } if (e.target.id === 'lq') { ui.lq = e.target.value; draw(); } });
@@ -485,6 +485,7 @@ ${r.curve.length > 1 ? `<h2>Units over time</h2><div class="card chart" id="curv
     if (ui.tab === 'play') refresh();
     if (ui.tab === 'lineup') lineupUI.load();
     if (ui.tab === 'cards') cardsUI.load();
+    if (ui.tab === 'scores') scoresUI.load();
     lineupUI.settle();
     settle().then(cardsUI.settle);
     settle().then(() => { if (ui.tab === 'picks' && S.picks.some(p => !p.res)) draw(); });

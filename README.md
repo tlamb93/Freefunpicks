@@ -18,6 +18,7 @@ A pick'em game against the spread, the over/under and the money line for the NFL
 | `js/teams.js` | Team colors and logos for cards. Rebuild each season with `node tools/teams.js` |
 | `js/lineup.js`, `js/lineup-ui.js` | Daily lineup: rules, then screen |
 | `js/board.js` | The scoreboard of picks |
+| `js/scores.js` | The Scores tab: every live and finished game |
 | `js/flags.js` | Country names to flags, for card badges |
 | `js/cards.js`, `js/cards-ui.js` | Cards: packs, squad, chemistry, earnings and trade-ins, then screen |
 | `js/field.js` | Where each sport's squad lines up, and the field drawings |
